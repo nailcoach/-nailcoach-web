@@ -910,6 +910,83 @@
   line-height: 1.35;
 }
 
+.about-full-collection-media {
+  background:
+    radial-gradient(circle at 38% 34%, rgba(255, 255, 255, 0.98), transparent 43%),
+    linear-gradient(145deg, #eadfd8, #d9c9c0);
+}
+
+.about-full-collection-stack {
+  position: absolute;
+  inset: 29px 74px 32px 34px;
+  display: block;
+}
+
+.about-full-collection-stack > span {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 66%;
+  height: 88%;
+  overflow: hidden;
+  border: 5px solid #fff;
+  border-radius: 6px;
+  background: #fff;
+  box-shadow: 0 13px 28px rgba(49, 34, 30, 0.2);
+  transform-origin: 50% 100%;
+}
+
+.about-full-collection-stack > span:nth-child(1) {
+  z-index: 1;
+  transform: translateX(-72%) rotate(-8deg);
+}
+
+.about-full-collection-stack > span:nth-child(2) {
+  z-index: 2;
+  transform: translateX(-50%) rotate(1deg);
+}
+
+.about-full-collection-stack > span:nth-child(3) {
+  z-index: 3;
+  transform: translateX(-28%) rotate(9deg);
+}
+
+.about-full-collection-stack img,
+.about-full-collection-card:hover .about-full-collection-stack img {
+  object-fit: contain;
+  padding: 0;
+}
+
+.about-full-collection-count {
+  position: absolute;
+  z-index: 5;
+  top: 17px;
+  right: 17px;
+  display: flex;
+  min-width: 69px;
+  min-height: 69px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  border-radius: 50%;
+  background: rgba(47, 37, 34, 0.88);
+  box-shadow: 0 10px 23px rgba(37, 25, 22, 0.19);
+  color: #fff;
+  font-family: var(--serif);
+  font-size: 25px;
+  line-height: 0.95;
+  backdrop-filter: blur(10px);
+}
+
+.about-full-collection-count small {
+  margin-top: 5px;
+  font-family: var(--sans);
+  font-size: 5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
 .certificate-modal-open .about-page {
   overflow: hidden;
 }
@@ -1049,6 +1126,53 @@
   font-size: 9px;
   letter-spacing: 0.12em;
   text-align: center;
+}
+
+.about-full-collection-modal-shell {
+  width: min(1320px, 100%);
+  touch-action: pan-y;
+}
+
+.about-full-collection-modal-visual > img {
+  object-fit: contain;
+  padding: 19px;
+  -webkit-user-drag: none;
+  user-select: none;
+}
+
+.about-full-collection-desktop-nav {
+  position: absolute;
+  z-index: 3;
+  top: 50%;
+  right: 326px;
+  left: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
+.about-full-collection-desktop-nav button {
+  display: grid;
+  width: 43px;
+  height: 43px;
+  place-items: center;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 50%;
+  background: rgba(39, 31, 29, 0.75);
+  box-shadow: 0 8px 25px rgba(0, 0, 0, 0.25);
+  color: #fff;
+  cursor: pointer;
+  font-size: 18px;
+  pointer-events: auto;
+  backdrop-filter: blur(9px);
+}
+
+.about-full-collection-desktop-nav button:focus-visible {
+  outline: 3px solid rgba(218, 165, 187, 0.72);
+  outline-offset: 3px;
 }
 
 .about-credential-proof {
@@ -1872,6 +1996,10 @@
   .about-certificate-modal-shell {
     grid-template-columns: minmax(0, 1fr) 280px;
   }
+
+  .about-full-collection-desktop-nav {
+    right: 296px;
+  }
 }
 
 @media (max-width: 720px) {
@@ -1998,5 +2126,63 @@
   .about-certificate-modal-actions button {
     width: 36px;
     height: 36px;
+  }
+
+  .about-full-collection-stack {
+    inset: 24px 40px 28px 20px;
+  }
+
+  .about-full-collection-stack > span {
+    border-width: 3px;
+  }
+
+  .about-full-collection-count {
+    top: 10px;
+    right: 9px;
+    min-width: 51px;
+    min-height: 51px;
+    font-size: 19px;
+  }
+
+  .about-full-collection-count small {
+    margin-top: 3px;
+    font-size: 4px;
+  }
+
+  .about-full-collection-desktop-nav {
+    display: none;
+  }
+
+  .about-full-collection-modal-copy {
+    min-height: 205px;
+  }
+}
+
+@media (max-width: 420px) and (max-height: 650px) {
+  .about-full-collection-modal-copy {
+    min-height: 188px;
+    padding: 12px 16px 54px;
+  }
+
+  .about-full-collection-modal-copy h3 {
+    margin-top: 4px;
+    font-size: 21px;
+  }
+
+  .about-full-collection-modal-copy > strong {
+    margin-top: 4px;
+  }
+
+  .about-full-collection-modal-copy > p {
+    margin-top: 6px;
+    padding-top: 6px;
+    font-size: 8.5px;
+    line-height: 1.45;
+  }
+
+  .about-full-collection-modal-copy .about-certificate-modal-actions {
+    right: 12px;
+    bottom: 10px;
+    width: 130px;
   }
 }

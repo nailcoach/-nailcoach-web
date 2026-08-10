@@ -3,6 +3,8 @@
 import Image from "next/image";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { fullCertificateCollection } from "./full-certificate-collection";
+
 type Certificate = {
   id: string;
   src: string;
@@ -157,11 +159,80 @@ function CertificateCard({
   );
 }
 
+function FullCertificateCollectionCard({
+  onOpen,
+  cardRef,
+}: {
+  onOpen: () => void;
+  cardRef: React.RefObject<HTMLButtonElement | null>;
+}) {
+  return (
+    <button
+      className="about-certificate-card about-full-collection-card"
+      type="button"
+      onClick={onOpen}
+      ref={cardRef}
+      aria-label="Open Irina’s full certificate collection"
+    >
+      <span className="about-certificate-media about-full-collection-media">
+        <span className="about-full-collection-stack" aria-hidden="true">
+          <span>
+            <Image
+              src="/about-irina/certificates/ibd-master-educator-2017.webp"
+              alt=""
+              fill
+              sizes="180px"
+              unoptimized
+            />
+          </span>
+          <span>
+            <Image
+              src="/about-irina/certificates/abi-nail-sculpting.webp"
+              alt=""
+              fill
+              sizes="180px"
+              unoptimized
+            />
+          </span>
+          <span>
+            <Image
+              src="/about-irina/certificates/judge-los-angeles-2025.webp"
+              alt=""
+              fill
+              sizes="180px"
+              unoptimized
+            />
+          </span>
+        </span>
+        <span className="about-full-collection-count" aria-hidden="true">
+          {fullCertificateCollection.length}
+          <small>DOCUMENTS</small>
+        </span>
+        <span className="about-certificate-open" aria-hidden="true">
+          <span>＋</span>
+          OPEN DOCUMENT
+        </span>
+      </span>
+      <span className="about-certificate-copy">
+        <small>Complete certificate archive</small>
+        <strong>Irina’s Full Certificate Collection</strong>
+        <span>{fullCertificateCollection.length} unique documents</span>
+      </span>
+    </button>
+  );
+}
+
 export default function CertificateGallery() {
   const [activeCertificate, setActiveCertificate] =
     useState<Certificate | null>(null);
+  const [activeFullCertificateIndex, setActiveFullCertificateIndex] = useState<
+    number | null
+  >(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
+  const fullCollectionCardRef = useRef<HTMLButtonElement | null>(null);
+  const fullCollectionCloseButtonRef = useRef<HTMLButtonElement | null>(null);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
   const closeModal = useCallback(() => {
     setActiveCertificate(null);
@@ -186,6 +257,23 @@ export default function CertificateGallery() {
     });
   }, []);
 
+  const closeFullCollection = useCallback(() => {
+    setActiveFullCertificateIndex(null);
+    window.setTimeout(() => fullCollectionCardRef.current?.focus(), 0);
+  }, []);
+
+  const moveFullCertificate = useCallback((direction: -1 | 1) => {
+    setActiveFullCertificateIndex((currentIndex) => {
+      if (currentIndex === null) return currentIndex;
+      return (
+        (currentIndex + direction + fullCertificateCollection.length) %
+        fullCertificateCollection.length
+      );
+    });
+  }, []);
+
+  const isFullCollectionOpen = activeFullCertificateIndex !== null;
+
   useEffect(() => {
     if (!activeCertificate) return;
 
@@ -204,6 +292,81 @@ export default function CertificateGallery() {
       document.body.classList.remove("certificate-modal-open");
     };
   }, [activeCertificate, closeModal, moveCertificate]);
+
+  useEffect(() => {
+    if (!isFullCollectionOpen) return;
+
+    const body = document.body;
+    const aboutPage = document.querySelector<HTMLElement>(".about-page");
+    const windowScrollY = window.scrollY;
+    const aboutPageScroll = aboutPage?.scrollTop ?? null;
+    const previousBodyStyle = {
+      left: body.style.left,
+      position: body.style.position,
+      right: body.style.right,
+      top: body.style.top,
+      width: body.style.width,
+    };
+
+    body.classList.add("certificate-modal-open");
+    body.style.position = "fixed";
+    body.style.top = `-${windowScrollY}px`;
+    body.style.right = "0";
+    body.style.left = "0";
+    body.style.width = "100%";
+    fullCollectionCloseButtonRef.current?.focus();
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeFullCollection();
+      if (event.key === "ArrowLeft") moveFullCertificate(-1);
+      if (event.key === "ArrowRight") moveFullCertificate(1);
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      body.classList.remove("certificate-modal-open");
+      body.style.position = previousBodyStyle.position;
+      body.style.top = previousBodyStyle.top;
+      body.style.right = previousBodyStyle.right;
+      body.style.left = previousBodyStyle.left;
+      body.style.width = previousBodyStyle.width;
+      window.scrollTo(0, windowScrollY);
+      if (aboutPage && aboutPageScroll !== null) {
+        aboutPage.scrollTop = aboutPageScroll;
+      }
+    };
+  }, [
+    closeFullCollection,
+    isFullCollectionOpen,
+    moveFullCertificate,
+  ]);
+
+  const activeFullCertificate =
+    activeFullCertificateIndex === null
+      ? null
+      : fullCertificateCollection[activeFullCertificateIndex];
+
+  const handleFullCollectionTouchStart = (
+    event: React.TouchEvent<HTMLDivElement>,
+  ) => {
+    const touch = event.changedTouches[0];
+    touchStartRef.current = { x: touch.clientX, y: touch.clientY };
+  };
+
+  const handleFullCollectionTouchEnd = (
+    event: React.TouchEvent<HTMLDivElement>,
+  ) => {
+    const touchStart = touchStartRef.current;
+    touchStartRef.current = null;
+    if (!touchStart) return;
+
+    const touch = event.changedTouches[0];
+    const deltaX = touch.clientX - touchStart.x;
+    const deltaY = touch.clientY - touchStart.y;
+    if (Math.abs(deltaX) < 48 || Math.abs(deltaX) <= Math.abs(deltaY)) return;
+    moveFullCertificate(deltaX < 0 ? 1 : -1);
+  };
 
   return (
     <>
@@ -229,6 +392,10 @@ export default function CertificateGallery() {
                 onOpen={openCertificate}
               />
             ))}
+            <FullCertificateCollectionCard
+              cardRef={fullCollectionCardRef}
+              onOpen={() => setActiveFullCertificateIndex(0)}
+            />
           </div>
         </section>
 
@@ -328,7 +495,97 @@ export default function CertificateGallery() {
           </div>
         </div>
       ) : null}
+
+      {activeFullCertificate && activeFullCertificateIndex !== null ? (
+        <div
+          className="about-certificate-modal about-full-collection-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="full-certificate-modal-title"
+          onMouseDown={(event) => {
+            if (event.currentTarget === event.target) closeFullCollection();
+          }}
+        >
+          <div
+            className="about-certificate-modal-shell about-full-collection-modal-shell"
+            onTouchStart={handleFullCollectionTouchStart}
+            onTouchEnd={handleFullCollectionTouchEnd}
+          >
+            <button
+              className="about-certificate-close"
+              type="button"
+              onClick={closeFullCollection}
+              ref={fullCollectionCloseButtonRef}
+              aria-label="Close certificate"
+            >
+              ×
+            </button>
+
+            <div className="about-certificate-modal-visual about-full-collection-modal-visual">
+              <Image
+                key={activeFullCertificate.id}
+                src={activeFullCertificate.src}
+                alt={activeFullCertificate.alt}
+                fill
+                sizes="(max-width: 720px) 96vw, (max-width: 1200px) 74vw, 900px"
+                unoptimized
+                priority
+              />
+            </div>
+
+            <div
+              className="about-full-collection-desktop-nav"
+              aria-label="Certificate navigation"
+            >
+              <button
+                type="button"
+                onClick={() => moveFullCertificate(-1)}
+                aria-label="Previous certificate"
+              >
+                ←
+              </button>
+              <button
+                type="button"
+                onClick={() => moveFullCertificate(1)}
+                aria-label="Next certificate"
+              >
+                →
+              </button>
+            </div>
+
+            <div className="about-certificate-modal-copy about-full-collection-modal-copy">
+              <span>{activeFullCertificate.issuer}</span>
+              <h3 id="full-certificate-modal-title">
+                {activeFullCertificate.title}
+              </h3>
+              <strong>{activeFullCertificate.year}</strong>
+              {activeFullCertificate.note ? (
+                <p>{activeFullCertificate.note}</p>
+              ) : null}
+              <div className="about-certificate-modal-actions">
+                <button
+                  type="button"
+                  onClick={() => moveFullCertificate(-1)}
+                  aria-label="Previous certificate"
+                >
+                  ←
+                </button>
+                <span>
+                  {activeFullCertificateIndex + 1}/
+                  {fullCertificateCollection.length}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => moveFullCertificate(1)}
+                  aria-label="Next certificate"
+                >
+                  →
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </>
   );
 }
-
