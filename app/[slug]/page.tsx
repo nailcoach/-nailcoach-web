@@ -3,10 +3,6 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 const pages: Record<string, { title: string; description: string }> = {
-  pricing: {
-    title: "Pricing",
-    description: "View Nail Coach learning plans and pricing.",
-  },
   reviews: {
     title: "Reviews",
     description: "Read feedback from Nail Coach students.",
@@ -14,10 +10,6 @@ const pages: Record<string, { title: string; description: string }> = {
   contacts: {
     title: "Contacts",
     description: "Contact Nail Coach by Irina Klapsha.",
-  },
-  login: {
-    title: "Log In",
-    description: "Log in to Nail Coach by Irina Klapsha.",
   },
 };
 

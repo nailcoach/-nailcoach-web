@@ -1,0 +1,77 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { BlobPreconditionFailedError } from "@vercel/blob";
+import { createAccountHandler } from "../server/student-account.mjs";
+
+const origin = "https://academy.example";
+const url = origin + "/api/account";
+const post = data => new Request(url, {
+  method: "POST",
+  headers: { origin, "Content-Type": "application/json" },
+  body: JSON.stringify(data),
+});
+
+function memoryStore() {
+  const rows = new Map();
+  return {
+    rows,
+    async read(path) {
+      return structuredClone(rows.get(path) ?? null);
+    },
+    async write(path, value, previous) {
+      if (rows.get(path)?.etag !== previous) throw new BlobPreconditionFailedError();
+      rows.set(path, { etag: crypto.randomUUID(), value: structuredClone(value) });
+    },
+  };
+}
+
+test("guest-only configuration never creates a student or a session", async () => {
+  const api = createAccountHandler(origin, null);
+  const state = await api(new Request(url));
+  assert.deepEqual(await state.json(), { enabled: false });
+  assert.match(state.headers.get("cache-control"), /no-store/);
+  const result = await api(post({ action: "begin", mode: "register" }));
+  assert.equal(result.status, 503);
+  assert.equal(result.headers.has("set-cookie"), false);
+});
+
+test("a missing or unreadable store cannot advertise registration", async () => {
+  const api = createAccountHandler(origin, {
+    async read() { return null; },
+    async write() {},
+  });
+  assert.equal((await api(new Request(url))).status, 503);
+});
+
+test("independent instances share a single persisted configuration", async () => {
+  const store = memoryStore();
+  const first = createAccountHandler(origin, store);
+  const second = createAccountHandler(origin, store);
+  const results = await Promise.all([first(new Request(url)), second(new Request(url))]);
+  assert.deepEqual(results.map(r => r.status), [200, 200]);
+  assert.equal(store.rows.size, 1);
+  for (const response of results) assert.deepEqual(await response.json(), { enabled: true, user: null });
+});
+
+test("registration requires a discoverable key and user verification", async () => {
+  const api = createAccountHandler(origin, memoryStore());
+  const result = await api(post({ action: "begin", mode: "register" }));
+  assert.equal(result.status, 200);
+  const { options } = await result.json();
+  assert.equal(options.rp.id, "academy.example");
+  assert.equal(options.authenticatorSelection.residentKey, "required");
+  assert.equal(options.authenticatorSelection.userVerification, "required");
+  assert.equal(options.user.id.length, 43);
+  const ticket = result.headers.get("set-cookie");
+  for (const flag of ["Secure", "HttpOnly", "SameSite=Strict", "Path=/", "Max-Age=120"]) {
+    assert.ok(ticket.includes(flag));
+  }
+});
+
+test("bookmark writes require a live student session", async () => {
+  const store = memoryStore();
+  const api = createAccountHandler(origin, store);
+  const result = await api(post({ action: "bookmark", save: true, lesson: "00.2" }));
+  assert.equal(result.status, 401);
+  assert.equal(store.rows.size, 0);
+});
