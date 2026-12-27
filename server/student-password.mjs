@@ -7,7 +7,7 @@ const cost = { N: 2 ** 15, r: 8, p: 3, maxmem: 48 * 1024 * 1024 };
 const failureWindow = 15 * 60 * 1000;
 const invalidLogin = { error: "credentials", status: 401 };
 
-function normalizeEmail(value) {
+export function normalizeEmail(value) {
   if (typeof value !== "string") return null;
   const email = value.trim();
   if (email.length > 254 || /[^\x21-\x7e]/.test(email)) return null;
@@ -44,28 +44,24 @@ export function passwordInput(body) {
   return { email, password, register };
 }
 
-// Use a distinct, persistent lookup key. The address never appears in a path,
-// a profile, or a cookie. The unverified email cannot confer any entitlement.
-export async function passwordStudent(input, lookupKey, store, studentFile) {
-  const { email, password, register } = input;
-  const id = createHmac("sha256", lookupKey).update(email).digest("base64url");
-  const path = studentFile(id);
-  const entry = await store.read(path, { forUpdate: !register });
+// The same secret is used for the lifetime of the student records.
+export const emailId = (email, lookupKey) => createHmac("sha256", lookupKey).update(email).digest("base64url");
+
+export async function newPassword(password) {
+  const salt = randomBytes(16);
+  const hash = await derive(password, salt, 32, cost);
+  return { version: 1, salt: salt.toString("base64url"), hash: hash.toString("base64url"), failures: [] };
+}
+
+// Login and deletion share a durable limit. Never apply new password rules to an old credential.
+export async function checkPassword(entry, supplied, store, path) {
   const record = entry?.value.password;
   const recent = record?.failures.filter(time => time > Date.now() - failureWindow) ?? [];
-  if (!register && recent.length >= 5) return { error: "busy", status: 429 };
-
+  if (recent.length >= 5) return { error: "busy", status: 429 };
+  if (typeof supplied !== "string" || !supplied.isWellFormed() || supplied.length > 1024) return invalidLogin;
   // Run the same work for an unknown address. Only actual records can sign in.
-  const salt = !register && record ? Buffer.from(record.salt, "base64url") : randomBytes(16);
-  const result = await derive(password, salt, 32, cost);
-  if (register) {
-    if (entry) return { error: "taken", status: 409 };
-    return { id, student: {
-      password: { version: 1, salt: salt.toString("base64url"), hash: result.toString("base64url"), failures: [] },
-      saved: [], sessions: [],
-    } };
-  }
-
+  const salt = record ? Buffer.from(record.salt, "base64url") : randomBytes(16);
+  const result = await derive(supplied.normalize("NFC"), salt, 32, cost);
   if (record?.version !== 1) return invalidLogin;
   if (!timingSafeEqual(result, Buffer.from(record.hash, "base64url"))) {
     record.failures = [...recent, Date.now()];
@@ -73,5 +69,19 @@ export async function passwordStudent(input, lookupKey, store, studentFile) {
     return invalidLogin;
   }
   record.failures = [];
-  return { id, student: entry.value, etag: entry.etag };
+  return null;
+}
+
+export async function passwordStudent(input, lookupKey, store, studentFile) {
+  const { email, password, register } = input;
+  const id = emailId(email, lookupKey);
+  const path = studentFile(id);
+  const entry = await store.read(path, { forUpdate: !register });
+  if (register) {
+    const record = await newPassword(password);
+    if (entry) return { error: "taken", status: 409 };
+    return { id, student: { password: record, saved: [], sessions: [] } };
+  }
+  const error = await checkPassword(entry, password, store, path);
+  return error ?? { id, student: entry.value, etag: entry.etag };
 }

@@ -43,7 +43,7 @@ async function signedIn(response, saved = []) {
   const body = await response.json();
   const number = body.user.number;
   assert.match(number, /^[a-zA-Z0-9_-]{8}$/);
-  assert.deepEqual(body, { user: { number, saved } });
+  assert.deepEqual(body, { user: { number, saved, method: "password", verified: false } });
   return { cookie: session.split(";")[0], number };
 }
 
@@ -109,7 +109,7 @@ test("a password profile keeps bookmarks after logout without exposing credentia
 
   const save = { action: "bookmark", number, save: true, lesson: "00.2" };
   const result = await api(post(save, cookie));
-  assert.deepEqual(await result.json(), { user: { number, saved: ["00.2"] } });
+  assert.deepEqual(await result.json(), { user: { number, saved: ["00.2"], method: "password", verified: false } });
   assert.equal((await api(post({ action: "logout", number }, cookie))).status, 200);
   await rejected(await api(post(save, cookie)), 401, "expired");
 
@@ -131,7 +131,7 @@ test("duplicate registration cannot replace credentials or mix two students' dat
   await rejected(await api(post(save, second.cookie)), 409, "changed");
   assert.equal((await api(post(save, first.cookie))).status, 200);
   const state = await api(new Request(url, { headers: { cookie: second.cookie } }));
-  assert.deepEqual(await state.json(), { enabled: true, user: { number: second.number, saved: [] } });
+  assert.deepEqual(await state.json(), { enabled: true, user: { number: second.number, saved: [], method: "password", verified: false } });
   assert.equal((await signedIn(await api(post(login)), ["00.1"])).number, first.number);
 });
 

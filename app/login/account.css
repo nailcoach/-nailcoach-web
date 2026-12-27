@@ -268,3 +268,29 @@
   .account-entry h2 { font-size: 26px; gap: 8px; }
   .account-modes button { font-size: 13px; }
 }
+
+.account-settings { margin-top: 22px; border-top: 1px solid var(--line); padding-top: 20px; }
+.account-settings h3 { margin: 0; font: 500 24px/1.2 var(--serif); }
+.account-settings form { margin-top: 0; }
+.account-settings .account-code { margin-top: 14px; }
+.account-code button, .account-danger button, .account-password-form .account-forgot { width: 100%; }
+.account-code button + button, .account-password-form .account-forgot { margin-top: 4px; }
+.account-card .account-code .account-primary { margin-top: 16px; }
+.account-password-form input[autocomplete="one-time-code"] { letter-spacing: .16em; font-variant-numeric: tabular-nums; }
+.account-card .account-verified, .account-card .account-success {
+  color: #23513b;
+  padding: 12px 14px;
+  font-size: 14px;
+  background: #e2eee4;
+  border-radius: 12px;
+}
+.account-card .account-verified { margin-top: 12px; }
+.account-card .account-success { margin: 0 0 16px; }
+.account-danger { margin-top: 16px; }
+.account-danger .account-delete { border: 1px solid #c4908e; color: #89232a; }
+.account-danger .account-delete:hover { background: #f8dfd9; }
+.account-danger form { border-radius: 16px; padding: 16px; border: 1px solid #ce9c97; background: #fff6f2; }
+.account-danger legend { font-weight: 650; color: #842129; margin-bottom: 9px; }
+.account-danger p { font-size: 14px; }
+.account-danger .account-delete-confirm { margin: 18px 0 6px; background: #922e37; color: white; }
+.account-danger .account-delete-confirm:not(:disabled):hover { background: #74232a; }

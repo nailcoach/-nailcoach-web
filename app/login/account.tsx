@@ -15,10 +15,11 @@ const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 const guestKey = "nailcoach:guest-bookmarks";
 const openGuest = "nailcoach:guest-open";
 const topics = new Map(lessons.map(item => [item.id, item]));
-type Profile = { number: string; saved: string[] };
+type Profile = { number: string; saved: string[]; method: "password" | "passkey"; verified: boolean };
 type Mode = "login" | "register";
 type Labels = (typeof copy)[keyof typeof copy];
-const formErrors = ["invalidEmail", "invalidPassword", "missingSymbol", "weakPassword", "mismatch", "taken", "credentials", "busy"] as const;
+const formErrors = ["invalidEmail", "invalidPassword", "missingSymbol", "weakPassword", "mismatch", "taken", "credentials", "busy",
+  "invalidCode", "mailUnavailable", "wrongEmail", "retryLater", "badPassword"] as const;
 type Message = "cancelled" | "failure" | "expired" | "changed" | (typeof formErrors)[number];
 type Status = "loading" | "pending" | "ready" | "passwordOnly" | "failed";
 
@@ -76,7 +77,9 @@ function PasswordField({ t, mode, confirm = false }: { t: Labels; mode: Mode; co
   );
 }
 
-function PasswordForm({ t, busy, message, clear, submit, initialMode }: {
+function PasswordForm({ t, busy, message, clear, submit, initialMode, mail, recover }: {
+  mail: boolean;
+  recover: (email: string) => void;
   initialMode: Mode;
   t: Labels;
   busy: boolean;
@@ -85,6 +88,7 @@ function PasswordForm({ t, busy, message, clear, submit, initialMode }: {
   submit: (mode: Mode, fields: FormData) => void;
 }) {
   const [mode, setMode] = useState<Mode>(initialMode);
+  const address = useRef<HTMLInputElement>(null);
   const registering = mode === "register";
   function switchMode(next: Mode) {
     if (mode === next) return;
@@ -106,20 +110,196 @@ function PasswordForm({ t, busy, message, clear, submit, initialMode }: {
         }}>
         <fieldset disabled={busy}>
           <label htmlFor="account-email">{t.email}</label>
-          <input id="account-email" type="email" name="email" autoComplete="username" inputMode="email"
+          <input ref={address} id="account-email" type="email" name="email" autoComplete="username" inputMode="email"
             autoCorrect="off" autoCapitalize="none" spellCheck={false} required maxLength={254} />
           <PasswordField key={mode} t={t} mode={mode} />
           {registering && <>
             <PasswordField t={t} mode={mode} confirm />
-            <p className="account-note">{t.recovery}</p>
+            <p className="account-note">{mail ? t.registerMail : t.recovery}</p>
           </>}
           {message && <p role="alert">{t[message]}</p>}
           <button type="submit" className="account-primary account-password-submit">
             {registering ? t.signUp : t.signIn}
           </button>
+          {!registering && (mail
+            ? <button type="button" className="account-forgot" onClick={() => recover(address.current?.value ?? "")}>{t.forgot}</button>
+            : <p className="account-note">{t.mailUnavailable}</p>)}
         </fieldset>
       </form>
     </>
+  );
+}
+
+function newPassword(fields: FormData) {
+  const password = String(fields.get("password") ?? "").normalize("NFC");
+  const length = Array.from(password).length;
+  if (length < 8 || length > 128) throw new Error("invalidPassword");
+  if (!/[\p{P}\p{S}]/u.test(password)) throw new Error("missingSymbol");
+  if (password !== String(fields.get("confirmation") ?? "").normalize("NFC")) throw new Error("mismatch");
+  return password;
+}
+
+type Controls = {
+  t: Labels;
+  busy: boolean;
+  clear: () => void;
+  perform: (action: () => Promise<void>) => Promise<void>;
+};
+
+function CodeForm({ t, busy, clear, perform, number, sent, onVerified, resetEmail, onReset, back }: Controls & {
+  number?: string;
+  sent?: boolean;
+  onVerified?: (user: Profile) => void;
+  resetEmail?: string;
+  onReset?: () => void;
+  back?: () => void;
+}) {
+  const { code: lang } = useSiteLanguage();
+  const [enterCode, setEnterCode] = useState(Boolean(sent));
+  const [waiting, setWaiting] = useState(Boolean(sent));
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = window.setTimeout(() => setWaiting(false), 60_000);
+    return () => window.clearTimeout(timer);
+  }, [waiting]);
+  const [email, setEmail] = useState(resetEmail ?? "");
+  const flow = number ? "verify" : "reset";
+  const emailId = flow + "-email";
+  const codeId = flow + "-code";
+
+  function handle(fields: FormData, existing: boolean) {
+    return perform(async () => {
+      if (!enterCode) {
+        const address = String(fields.get("email") ?? "").trim();
+        if (!existing) {
+          await request({ action: number ? "sendVerification" : "forgot", number, email: address, lang });
+          setWaiting(true);
+        }
+        setEmail(address);
+        setEnterCode(true);
+        return;
+      }
+      const code = String(fields.get("code") ?? "").trim();
+      if (!/^[0-9]{8}$/.test(code)) throw new Error("invalidCode");
+      if (number) {
+        const result = await request({ action: "verify", number, code });
+        onVerified?.(result.user);
+      } else {
+        await request({ action: "reset", email, code, password: newPassword(fields) });
+        onReset?.();
+      }
+    });
+  }
+
+  return (
+    <form className="account-password-form account-code" method="post" onInput={clear}
+      onSubmit={event => {
+        event.preventDefault();
+        const existing = (event.nativeEvent as SubmitEvent).submitter?.getAttribute("name") === "existing";
+        handle(new FormData(event.currentTarget), existing);
+      }}>
+      <fieldset disabled={busy}>
+        {number && !enterCode && <p className="account-note">{t.verifyHint}</p>}
+        {!enterCode && <>
+          <label htmlFor={emailId}>{t.email}</label>
+          <input id={emailId} type="email" name="email" defaultValue={email} required maxLength={254}
+            inputMode="email" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+        </>}
+        {enterCode && <>
+          <p className="account-note" role="status">{number ? t.verifySent : t.resetSent}</p>
+          <label htmlFor={codeId}>{t.code}</label>
+          <input id={codeId} name="code" type="text" inputMode="numeric" autoComplete="one-time-code"
+            aria-describedby="account-code-hint" required spellCheck={false} />
+          <p id="account-code-hint" className="account-note">{t.codeHint}</p>
+          {!number && <>
+            <PasswordField t={t} mode="register" />
+            <PasswordField t={t} mode="register" confirm />
+          </>}
+        </>}
+        <button type="submit" className={"account-primary account-" + flow + (enterCode ? "-submit" : "-send")}>
+          {!enterCode ? t.sendCode : number ? t.verify : t.reset}
+        </button>
+        {enterCode && <button type="button" className="account-resend" disabled={waiting}
+          onClick={() => { clear(); setEnterCode(false); }}>{t.resend}</button>}
+        {!enterCode && (number
+          ? <button type="button" className="account-verify-existing"
+            onClick={() => { clear(); setEnterCode(true); }}>{t.haveCode}</button>
+          : <button type="submit" name="existing" className="account-reset-existing">{t.haveCode}</button>)}
+        {back && <button type="button" className="account-back" onClick={back}>{t.back}</button>}
+      </fieldset>
+    </form>
+  );
+}
+
+function Settings({ user, mail, sent, verified, deleted, ...controls }: Controls & {
+  user: Profile;
+  mail: boolean;
+  sent: boolean;
+  verified: (user: Profile) => void;
+  deleted: () => void;
+}) {
+  const { t, busy, clear, perform } = controls;
+  const [deleting, setDeleting] = useState(false);
+  const warning = useRef<HTMLParagraphElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (deleting) warning.current?.focus();
+  }, [deleting]);
+  const { number, method } = user;
+  const key = method === "passkey";
+  function remove(fields: FormData) {
+    return perform(async () => {
+      const body = { action: "delete", number, confirm: true };
+      if (key) {
+        const { options } = await request({ action: "begin", mode: "delete", number });
+        const credential = await startAuthentication({ optionsJSON: options })
+          .catch(() => { throw new Error("cancelled"); });
+        await request({ ...body, credential });
+      } else {
+        await request({ ...body, password: fields.get("password") }).catch(error => {
+          if (error.message === "credentials") throw new Error("badPassword");
+          throw error;
+        });
+      }
+      deleted();
+    });
+  }
+
+  return (
+    <section className="account-settings" aria-labelledby="settings-title">
+      <h3 id="settings-title">{t.settings}</h3>
+      {!deleting && !key && (user.verified
+        ? <p role="status" className="account-verified">{t.verified}</p>
+        : mail ? <CodeForm {...controls} number={number} sent={sent} onVerified={verified} />
+        : <p className="account-note">{t.mailUnavailable}</p>)}
+      <div className="account-danger">
+        {!deleting ? (
+          <button ref={trigger} className="account-delete" disabled={busy} onClick={() => { clear(); setDeleting(true); }}>{t.deleteAccount}</button>
+        ) : (
+          <form className="account-password-form" method="post" onInput={clear}
+            aria-describedby="delete-warning" onSubmit={event => {
+              event.preventDefault();
+              remove(new FormData(event.currentTarget));
+            }}>
+            <fieldset disabled={busy}>
+              <legend>{t.deleteAccount}</legend>
+              <p id="delete-warning" ref={warning} tabIndex={-1}>{t.deleteWarning} {key && t.confirmKey}</p>
+              {!key && <>
+                <label htmlFor="delete-password">{t.currentPassword}</label>
+                <input type="password" id="delete-password" name="password" autoComplete="current-password" required />
+              </>}
+              <button type="submit" className="account-delete-confirm">{t.deleteConfirm}</button>
+              <button type="button" className="account-delete-cancel"
+                onClick={() => {
+                  clear();
+                  setDeleting(false);
+                  window.requestAnimationFrame(() => trigger.current?.focus());
+                }}>{t.cancel}</button>
+            </fieldset>
+          </form>
+        )}
+      </div>
+    </section>
   );
 }
 
@@ -135,9 +315,14 @@ export default function Account() {
   const [selected, setSelected] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<Message | null>(null);
+  const [mail, setMail] = useState(false);
+  const [verificationSent, setVerificationSent] = useState(false);
+  const [resetEmail, setResetEmail] = useState<string | null>(null);
+  const [notice, setNotice] = useState<"resetDone" | "deleted" | "deletedKey" | null>(null);
   const updates = useRef<BroadcastChannel | null>(null);
   const saved = user?.saved ?? guest;
   const chosen = topics.get(selected);
+  const recovering = mail && resetEmail !== null;
   const showForm = !saved && (status === "ready" || status === "passwordOnly");
 
   useEffect(() => {
@@ -149,10 +334,14 @@ export default function Account() {
     let version = 0;
     const refresh = () => {
       const requestId = ++version;
-      request().then(({ enabled, user }) => {
+      request().then(({ enabled, user, mail }) => {
         if (!active || version !== requestId) return;
         setStatus(!enabled ? "pending" : browserSupportsWebAuthn() ? "ready" : "passwordOnly");
         setUser(user ?? null);
+        setMail(mail === true);
+        setVerificationSent(false);
+        setNotice(null);
+        if (user) setResetEmail(null);
         const showRegistration = !user && requestId === 1 && registerLink;
         setInitialMode(showRegistration ? "register" : "login");
         setMessage(null);
@@ -194,7 +383,14 @@ export default function Account() {
     updates.current?.postMessage("refresh");
   }
 
+  function clear() {
+    setMessage(null);
+    setNotice(null);
+  }
+
   function enterGuest() {
+    setResetEmail(null);
+    setNotice(null);
     setInitialMode("login");
     setMessage(null);
     setSelected("");
@@ -209,7 +405,7 @@ export default function Account() {
 
   async function perform(action: () => Promise<void>) {
     if (busy) return;
-    setMessage(null);
+    clear();
     setBusy(true);
     try {
       await action();
@@ -229,7 +425,8 @@ export default function Account() {
     }
   }
 
-  function signedIn(student: Profile) {
+  function signedIn(student: Profile, sent = false) {
+    setVerificationSent(sent);
     setInitialMode("login");
     setUser(student);
     setGuest(null);
@@ -240,16 +437,9 @@ export default function Account() {
   function withPassword(mode: Mode, fields: FormData) {
     return perform(async () => {
       const email = String(fields.get("email") ?? "").trim();
-      const password = String(fields.get("password") ?? "");
-      if (mode === "register") {
-        const normalized = password.normalize("NFC");
-        const length = Array.from(normalized).length;
-        if (length < 8 || length > 128) throw new Error("invalidPassword");
-        if (!/[\p{P}\p{S}]/u.test(normalized)) throw new Error("missingSymbol");
-        if (normalized !== String(fields.get("confirmation") ?? "").normalize("NFC")) throw new Error("mismatch");
-      }
-      const result = await request({ action: "password", mode, email, password });
-      signedIn(result.user);
+      const password = mode === "register" ? newPassword(fields) : String(fields.get("password") ?? "");
+      const result = await request({ action: "password", mode, email, password, lang: code });
+      signedIn(result.user, result.verificationSent === true);
     });
   }
 
@@ -296,6 +486,7 @@ export default function Account() {
     });
   }
 
+  const controls = { t, busy, clear, perform };
   return (
     <main className="account-page" lang={code}>
       <div className="account-shell">
@@ -351,14 +542,39 @@ export default function Account() {
                     })}
                   </ul>}
                 </div>
+                {user && <Settings {...controls} key={user.number} user={user} mail={mail} sent={verificationSent}
+                  verified={student => signedIn(student)}
+                  deleted={() => {
+                    setNotice(user.method === "passkey" ? "deletedKey" : "deleted");
+                    setVerificationSent(false);
+                    setUser(null);
+                    setSelected("");
+                    setInitialMode("login");
+                    notify();
+                  }} />}
+              </section>
+            ) : showForm && recovering ? (
+              <section className="account-entry">
+                <h2>{t.resetTitle}</h2>
+                <CodeForm {...controls} resetEmail={resetEmail} back={() => { clear(); setResetEmail(null); }}
+                  onReset={() => {
+                    setResetEmail(null);
+                    setNotice("resetDone");
+                    notify();
+                  }} />
+                {message && <p role="alert">{t[message]}</p>}
               </section>
             ) : (
               <section className="account-entry">
                 <h2><Mark />{status === "pending" ? t.guest : t.welcome}</h2>
                 {status === "loading" ? <p role="status">{t.loading}</p> : <>
                   {status === "ready" || status === "passwordOnly" ? <>
+                    {notice && <p className="account-success" role="status">
+                      {notice === "deletedKey" ? t.deleted + " " + t.keyNote : t[notice]}
+                    </p>}
                     <PasswordForm initialMode={initialMode} t={t} busy={busy} message={message === "cancelled" ? null : message}
-                      clear={() => setMessage(null)} submit={withPassword} />
+                      mail={mail} clear={clear} submit={withPassword}
+                      recover={email => { clear(); setInitialMode("login"); setResetEmail(email); }} />
                     {status === "ready" && <div className="account-keys">
                       <button className="account-signin" disabled={busy} onClick={() => authenticate("login")}>{t.login}</button>
                       <button className="account-register" disabled={busy} onClick={() => authenticate("register")}>{t.registerKey}</button>
