@@ -1,0 +1,128 @@
+export type IconName =
+  | "ai-chat"
+  | "feedback"
+  | "steps"
+  | "languages"
+  | "judge"
+  | "experience"
+  | "students"
+  | "world"
+  | "play"
+  | "chevron"
+  | "close"
+  | "menu";
+
+export function Icon({ name }: { name: IconName }) {
+  if (name === "menu") {
+    return (
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M4 7h16M4 12h16M4 17h16" />
+      </svg>
+    );
+  }
+
+  if (name === "close") {
+    return (
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="m6 6 12 12M18 6 6 18" />
+      </svg>
+    );
+  }
+
+  if (name === "chevron") {
+    return (
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="m7 10 5 5 5-5" />
+      </svg>
+    );
+  }
+
+  if (name === "play") {
+    return (
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="m9 7 8 5-8 5V7Z" />
+      </svg>
+    );
+  }
+
+  if (name === "ai-chat") {
+    return (
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M4 7h18v13H11l-6 5v-5H4V7Z" />
+        <path d="m25 4 .9 2.1L28 7l-2.1.9L25 10l-.9-2.1L22 7l2.1-.9L25 4Z" />
+        <path d="M9 12h7M9 16h5" />
+      </svg>
+    );
+  }
+
+  if (name === "feedback") {
+    return (
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M4 6h24v17H13l-7 5v-5H4V6Z" />
+        <path d="m10 14 3.5 3.5L21 10" />
+      </svg>
+    );
+  }
+
+  if (name === "steps") {
+    return (
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M4 25h7v-6h7v-6h7V7h3" />
+        <path d="m23 4 5 3-5 3" />
+        <circle cx="7.5" cy="21.5" r="1" />
+        <circle cx="14.5" cy="15.5" r="1" />
+        <circle cx="21.5" cy="9.5" r="1" />
+      </svg>
+    );
+  }
+
+  if (name === "languages") {
+    return (
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M3 5h15v11H9l-4 4v-4H3V5Z" />
+        <path d="M14 13h15v11h-5l-5 4v-4h-5V13Z" />
+        <path d="m7 13 2.5-5 2.5 5M8 11h3" />
+        <path d="M19 17h6M22 15v6M19.5 21c2-1 4-2.7 5-5" />
+      </svg>
+    );
+  }
+
+  if (name === "judge") {
+    return (
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <circle cx="12" cy="13" r="8" />
+        <path d="M4 13h16M12 5c2.5 2.2 3.8 4.9 3.8 8S14.5 18.8 12 21c-2.5-2.2-3.8-4.9-3.8-8S9.5 7.2 12 5Z" />
+        <path d="m20 18 7 7M23 15l6 6M18 20l5-5 6 6-5 5-6-6ZM17 28h12" />
+      </svg>
+    );
+  }
+
+  if (name === "experience") {
+    return (
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M5 10h22v17H5V10ZM11 10V6h10v4M5 16h22" />
+        <path d="M14 16v3h4v-3" />
+        <path d="m24 4 .7 1.6 1.8.7-1.8.8-.7 1.7-.7-1.7-1.8-.8 1.8-.7L24 4Z" />
+      </svg>
+    );
+  }
+
+  if (name === "students") {
+    return (
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <circle cx="16" cy="9" r="4" />
+        <circle cx="7" cy="12" r="3" />
+        <circle cx="25" cy="12" r="3" />
+        <path d="M9 27v-3c0-5 3-8 7-8s7 3 7 8v3H9ZM2 27v-2c0-4 2-7 5-7 1.5 0 2.8.6 3.8 1.6M30 27v-2c0-4-2-7-5-7-1.5 0-2.8.6-3.8 1.6" />
+      </svg>
+    );
+  }
+
+  return (
+    <svg viewBox="0 0 32 32" aria-hidden="true">
+      <circle cx="16" cy="16" r="12" />
+      <path d="M4 16h24M16 4c3.7 3.4 5.5 7.4 5.5 12S19.7 24.6 16 28c-3.7-3.4-5.5-7.4-5.5-12S12.3 7.4 16 4ZM7 9h18M7 23h18" />
+      <path d="m26 3 .8 1.8 1.9.8-1.9.8-.8 1.8-.8-1.8-1.9-.8 1.9-.8L26 3Z" />
+    </svg>
+  );
+}

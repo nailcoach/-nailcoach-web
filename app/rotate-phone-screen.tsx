@@ -1,10 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import {
-  SITE_LANGUAGE_CHANGE_EVENT,
-  type SiteLanguageCode,
-} from "./site-language";
+import { type SiteLanguageCode, useSiteLanguage } from "./site-language";
 
 const rotatePhoneCopy: Record<
   SiteLanguageCode,
@@ -28,43 +24,13 @@ const rotatePhoneCopy: Record<
   },
 };
 
-function isSiteLanguage(value: unknown): value is SiteLanguageCode {
-  return (
-    value === "en" ||
-    value === "ru" ||
-    value === "uk" ||
-    value === "es"
-  );
-}
-
 export default function RotatePhoneScreen() {
-  const [language, setLanguage] = useState<SiteLanguageCode>("en");
-  const copy = rotatePhoneCopy[language];
-
-  useEffect(() => {
-    const handleLanguageChange = (event: Event) => {
-      const nextLanguage = (event as CustomEvent<unknown>).detail;
-
-      if (isSiteLanguage(nextLanguage)) {
-        setLanguage(nextLanguage);
-      }
-    };
-
-    window.addEventListener(
-      SITE_LANGUAGE_CHANGE_EVENT,
-      handleLanguageChange,
-    );
-
-    return () => {
-      window.removeEventListener(
-        SITE_LANGUAGE_CHANGE_EVENT,
-        handleLanguageChange,
-      );
-    };
-  }, []);
+  const { code } = useSiteLanguage();
+  const copy = rotatePhoneCopy[code];
 
   return (
     <aside
+      lang={code}
       className="rotate-phone-screen"
       role="dialog"
       aria-modal="true"

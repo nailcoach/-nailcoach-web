@@ -159,10 +159,8 @@ export default function RootLayout({
   };
 
   return (
-    <html lang="en">
-      <body
-        className={`${allura.variable} ${inter.variable} ${playfair.variable}`}
-      >
+    <html lang="en" className={`${allura.variable} ${inter.variable} ${playfair.variable}`}>
+      <body>
         {children}
         <RotatePhoneScreen />
         <script

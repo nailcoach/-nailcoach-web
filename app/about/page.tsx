@@ -5,6 +5,7 @@ import {
   IRINA_EXPERIENCE_LABEL,
   IRINA_EXPERIENCE_YEARS,
 } from "../site-content";
+import SiteHeader, { Brand } from "../site-header";
 import CertificateGallery from "./CertificateGallery";
 
 export const metadata: Metadata = {
@@ -35,16 +36,6 @@ export const metadata: Metadata = {
     images: ["/about-irina/irina-studio.webp"],
   },
 };
-
-const navigation = [
-  { label: "Home", href: "/" },
-  { label: "About Irina", href: "/about" },
-  { label: "Courses", href: "/courses" },
-  { label: "AI Mentor", href: "/ai-mentor" },
-  { label: "Pricing", href: "/pricing" },
-  { label: "Reviews", href: "/reviews" },
-  { label: "Contacts", href: "/contacts" },
-];
 
 const stats = [
   {
@@ -103,63 +94,11 @@ const principles = [
   },
 ];
 
-function Brand() {
-  return (
-    <Link className="about-brand" href="/" aria-label="Nail Coach home">
-      <span>Nail Coach</span>
-      <small>BY IRINA KLAPSHA</small>
-    </Link>
-  );
-}
-
-function AboutHeader() {
-  return (
-    <header className="about-header">
-      <Brand />
-
-      <nav className="about-desktop-nav" aria-label="Main navigation">
-        {navigation.map((item) => (
-          <Link
-            className={item.href === "/about" ? "active" : undefined}
-            href={item.href}
-            key={item.href}
-          >
-            {item.label}
-          </Link>
-        ))}
-      </nav>
-
-      <div className="about-header-actions">
-        <span className="about-language" aria-label="Selected language: English">
-          EN
-        </span>
-        <Link className="about-login" href="/login">
-          Log In
-        </Link>
-        <details className="about-mobile-menu">
-          <summary aria-label="Open navigation">
-            <span />
-            <span />
-            <span />
-          </summary>
-          <nav aria-label="Mobile navigation">
-            {navigation.map((item) => (
-              <Link href={item.href} key={item.href}>
-                {item.label}
-              </Link>
-            ))}
-          </nav>
-        </details>
-      </div>
-    </header>
-  );
-}
-
 export default function AboutIrinaPage() {
   return (
     <main className="about-page">
       <section className="about-hero" aria-labelledby="about-title">
-        <AboutHeader />
+        <SiteHeader active="/about" />
         <span className="about-hero-script" aria-hidden="true">
           Irina
         </span>
