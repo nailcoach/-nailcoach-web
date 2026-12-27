@@ -115,7 +115,7 @@ async function finish(req, body, store, origin, password) {
     student = { key, publicKey: Buffer.from(publicKey).toString("base64url"),
       counter, saved: [], sessions: [], used: [] };
   } else {
-    const entry = await store.read(path);
+    const entry = await store.read(path, { forUpdate: true });
     if (!entry || entry.value.key !== response.id) return denied();
     student = entry.value;
     etag = entry.etag;
@@ -146,7 +146,7 @@ async function finish(req, body, store, origin, password) {
 async function current(req, store) {
   const [id, token] = readCookie(req, session).split(".");
   if (!isId(id) || !isId(token)) return null;
-  const entry = await store.read(studentFile(id));
+  const entry = await store.read(studentFile(id), { forUpdate: req.method === "POST" });
   const hash = digest(token);
   if (!entry?.value.sessions.some(x => x.hash === hash && x.expires > Date.now())) return null;
   return { ...entry, id, hash };

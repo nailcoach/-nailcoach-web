@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from "node:crypto";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { BlobPreconditionFailedError } from "@vercel/blob";
@@ -74,4 +75,36 @@ test("bookmark writes require a live student session", async () => {
   const result = await api(post({ action: "bookmark", save: true, lesson: "00.2" }));
   assert.equal(result.status, 401);
   assert.equal(store.rows.size, 0);
+});
+
+test("a bookmark uses the write version and preserves concurrent changes", async () => {
+  const id = randomBytes(32).toString("base64url");
+  const token = randomBytes(32).toString("base64url");
+  const hash = createHash("sha256").update(token).digest("base64url");
+  const path = `students/v1/${id}.json`;
+  const store = memoryStore();
+  await store.write(path, { sessions: [{ hash, expires: Date.now() + 60000 }], saved: [] });
+  const versions = [];
+  const api = createAccountHandler(origin, {
+    async read(key, options) {
+      const row = await store.read(key);
+      if (!options?.forUpdate) return { ...row, etag: "read-only" };
+      versions.push(row.etag);
+      if (versions.length === 2) {
+        await store.write(key, { ...row.value, saved: ["00.1", "00.2"] }, row.etag);
+      }
+      return row;
+    },
+    write: store.write,
+  });
+  const bookmark = async (lesson) => {
+    const req = post({ action: "bookmark", number: id.slice(0, 8), lesson, save: true });
+    req.headers.set("cookie", `__Host-nc-session=${id}.${token}`);
+    return api(req);
+  };
+  assert.equal((await bookmark("00.2")).status, 200);
+  assert.deepEqual((await store.read(path)).value.saved, ["00.2"]);
+  assert.equal((await bookmark("04.2")).status, 409);
+  assert.deepEqual((await store.read(path)).value.saved, ["00.1", "00.2"]);
+  assert.equal(versions.length, 2);
 });

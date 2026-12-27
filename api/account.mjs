@@ -1,13 +1,25 @@
-import { get, put } from "@vercel/blob";
+import { BlobNotFoundError, get, head, put } from "@vercel/blob";
 import { createAccountHandler } from "../server/student-account.mjs";
 
 // One private object per student. Never serve blobs or their URLs to the browser.
 const store = {
-  async read(path) {
+  async read(path, { forUpdate = false } = {}) {
+    // For writes take the API's version before the uncached read. If another
+    // writer intervenes, ifMatch rejects the update without losing their data.
+    let version;
+    if (forUpdate) {
+      try {
+        version = (await head(path)).etag;
+      } catch (error) {
+        if (error instanceof BlobNotFoundError) return null;
+        throw error;
+      }
+      if (!version) throw new Error("Missing record version");
+    }
     const entry = await get(path, { access: "private", useCache: false });
     if (!entry) return null;
     if (entry.statusCode !== 200 || !entry.blob.etag) throw new Error("Unreadable student record");
-    return { value: await new Response(entry.stream).json(), etag: entry.blob.etag };
+    return { value: await new Response(entry.stream).json(), etag: version ?? entry.blob.etag };
   },
   async write(path, value, etag) {
     await put(path, JSON.stringify(value), {

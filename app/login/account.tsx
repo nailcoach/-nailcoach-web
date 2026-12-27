@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { browserSupportsWebAuthn, startAuthentication, startRegistration } from "@simplewebauthn/browser";
 import SiteHeader, { CourseLink } from "../site-header";
 import { useSiteLanguage } from "../site-language";
@@ -57,15 +57,19 @@ export default function Account() {
   const [selected, setSelected] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<Message | null>(null);
+  const updates = useRef<BroadcastChannel | null>(null);
   const saved = user?.saved ?? guest;
   const chosen = topics.get(selected);
 
   useEffect(() => {
     let active = true;
     const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel("nc-account") : null;
+    updates.current = channel;
+    let version = 0;
     const refresh = () => {
+      const requestId = ++version;
       request().then(({ enabled, user }) => {
-        if (!active) return;
+        if (!active || version !== requestId) return;
         setStatus(!enabled ? "pending" : browserSupportsWebAuthn() ? "ready" : "unsupported");
         setUser(user ?? null);
         setMessage(null);
@@ -75,7 +79,7 @@ export default function Account() {
           setGuest(!user && sessionStorage.getItem(openGuest) === "1" ? readGuest() : null);
         } catch { setTemporary(true); }
       }).catch(() => {
-        if (active) {
+        if (active && version === requestId) {
           setUser(null);
           setStatus("failed");
         }
@@ -95,6 +99,7 @@ export default function Account() {
     window.addEventListener("storage", updated);
     return () => {
       active = false;
+      updates.current = null;
       channel?.close();
       window.removeEventListener("pageshow", restore);
       window.removeEventListener("storage", updated);
@@ -102,10 +107,8 @@ export default function Account() {
   }, []);
 
   function notify() {
-    if (typeof BroadcastChannel !== "function") return;
-    const channel = new BroadcastChannel("nc-account");
-    channel.postMessage("refresh");
-    channel.close();
+    // Reuse the listener so that only other tabs fetch the new session.
+    updates.current?.postMessage("refresh");
   }
 
   function enterGuest() {
