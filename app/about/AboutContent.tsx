@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { IRINA_EXPERIENCE_YEARS } from "../site-content";
-import SiteHeader, { Brand } from "../site-header";
+import SiteHeader, { Brand, CourseLink } from "../site-header";
 import { useSiteLanguage } from "../site-language";
 import { navigationLabels } from "../site-navigation";
 import { aboutCopy } from "./about-copy";
@@ -286,9 +286,9 @@ export default function AboutContent() {
           </h2>
           <p>{t.ctaLead}</p>
           <div>
-            <Link className="about-primary-link" href="/courses">
+            <CourseLink className="about-primary-link">
               {t.courses} <span aria-hidden="true">→</span>
-            </Link>
+            </CourseLink>
             <Link className="about-outline-link" href="/ai-mentor">{t.mentor}</Link>
           </div>
         </div>
@@ -301,7 +301,7 @@ export default function AboutContent() {
         <Brand />
         <p>{t.footer}</p>
         <nav aria-label={t.footerNav}>
-          <Link href="/courses">{nav.courses}</Link>
+          <CourseLink>{nav.courses}</CourseLink>
           <Link href="/ai-mentor">{nav.mentor}</Link>
           <Link href="/contacts">{nav.contacts}</Link>
         </nav>

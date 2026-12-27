@@ -2,7 +2,8 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useRef, useState } from "react";
 import SiteHeader from "../site-header";
 import { Icon } from "../site-icon";
 import { type SiteLanguageCode, useSiteLanguage } from "../site-language";
@@ -20,10 +21,28 @@ function Arrow({ direction }: { direction: "up" | "down" | "out" }) {
   );
 }
 
-function Curriculum({ code }: { code: SiteLanguageCode }) {
+function LinkedCurriculum({ code }: { code: SiteLanguageCode }) {
+  const id = useSearchParams().get("lesson");
+  const match = program.some((unit) => unit.lessons.some((lesson) => lesson.id === id));
+  return <Curriculum code={code} lessonId={id && match ? id : ""} />;
+}
+
+function Curriculum({ code, lessonId = "" }: { code: SiteLanguageCode; lessonId?: string }) {
   const labels = copy[code];
   const searchBox = useRef<HTMLInputElement>(null);
-  const [query, setQuery] = useState("");
+  const section = useRef<HTMLElement>(null);
+  const [input, setInput] = useState<string | null>(null);
+  const query = input ?? lessonId;
+
+  useEffect(() => {
+    if (!lessonId) return;
+    const frame = requestAnimationFrame(() => {
+      section.current?.focus({ preventScroll: true });
+      section.current?.scrollIntoView({ block: "start", behavior: "instant" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [lessonId]);
+
   const [expanded, setExpanded] = useState([unitIds[0]]);
   const [searchExpanded, setSearchExpanded] = useState(unitIds);
   const active = Boolean(query.trim());
@@ -34,7 +53,12 @@ function Curriculum({ code }: { code: SiteLanguageCode }) {
   const allOpen = results.every(({ id }) => open.includes(id));
 
   function search(value: string) {
-    setQuery(value);
+    if (lessonId) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("lesson");
+      window.history.replaceState(null, "", url);
+    }
+    setInput(value);
     setSearchExpanded(unitIds);
   }
 
@@ -44,7 +68,7 @@ function Curriculum({ code }: { code: SiteLanguageCode }) {
   }
 
   return (
-    <section className="catalog-curriculum catalog-wrap" id="curriculum" aria-labelledby="curriculum-title" tabIndex={-1}>
+    <section ref={section} className="catalog-curriculum catalog-wrap" id="curriculum" aria-labelledby="curriculum-title" tabIndex={-1}>
       <div className="catalog-tools">
         <h2 id="curriculum-title">{labels.syllabus}</h2>
         <div className="catalog-search" role="search">
@@ -137,7 +161,9 @@ export default function Catalog() {
         </div>
         <span className="catalog-status">{labels.status}</span>
       </div>
-      <Curriculum key={code} code={code} />
+      <Suspense fallback={<Curriculum code={code} />}>
+        <LinkedCurriculum key={code} code={code} />
+      </Suspense>
     </main>
   );
 }

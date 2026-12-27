@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { type CSSProperties, useEffect, useRef, useState } from "react";
+import { type ComponentPropsWithoutRef, type CSSProperties, useEffect, useRef, useState } from "react";
 import { Icon } from "./site-icon";
 import { SITE_LANGUAGES, selectLanguage, useSiteLanguage } from "./site-language";
 import { navigationLabels } from "./site-navigation";
@@ -14,6 +14,16 @@ const navigation = [
   { key: "pricing", href: "/pricing" },
   { key: "contacts", href: "/contacts" },
 ] as const;
+
+// A document navigation keeps the full outline separate from a previously cached lesson URL.
+export function CourseLink({
+  lesson,
+  ...props
+}: Omit<ComponentPropsWithoutRef<"a">, "href"> & { lesson?: string }) {
+  const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
+  const search = lesson ? `?lesson=${encodeURIComponent(lesson)}` : "";
+  return <a {...props} href={`${basePath}/courses/${search}`} />;
+}
 
 export function Brand({ onClick }: { onClick?: () => void }) {
   const { code } = useSiteLanguage();
@@ -70,17 +80,16 @@ export default function SiteHeader({ active }: { active: string }) {
     };
   }, [languageOpen]);
 
-  const links = navigation.map(({ href, key }) => (
-    <Link
-      key={href}
-      href={href}
-      aria-current={active === href ? "page" : undefined}
-      className={active === href ? "active" : undefined}
-      onClick={() => menu.current?.close()}
-    >
-      {labels[key]}
-    </Link>
-  ));
+  const links = navigation.map(({ href, key }) => {
+    const props = {
+      "aria-current": active === href ? "page" as const : undefined,
+      className: active === href ? "active" : undefined,
+      onClick: () => menu.current?.close(),
+    };
+    return key === "courses"
+      ? <CourseLink key={href} {...props}>{labels[key]}</CourseLink>
+      : <Link key={href} href={href} {...props}>{labels[key]}</Link>;
+  });
 
   return (
     <header className="topbar">

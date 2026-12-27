@@ -3,10 +3,6 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 const pages: Record<string, { title: string; description: string }> = {
-  "ai-mentor": {
-    title: "AI Mentor",
-    description: "Discover the Nail Coach AI learning experience.",
-  },
   pricing: {
     title: "Pricing",
     description: "View Nail Coach learning plans and pricing.",

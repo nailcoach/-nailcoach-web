@@ -1,11 +1,10 @@
 "use client";
 
 import Image from "next/image";
-import Link from "next/link";
 import { useEffect, useState } from "react";
 import { IRINA_EXPERIENCE_LABEL } from "./site-content";
 import { Icon, type IconName } from "./site-icon";
-import SiteHeader from "./site-header";
+import SiteHeader, { CourseLink } from "./site-header";
 import { homeCopy } from "./home-copy";
 import { useSiteLanguage } from "./site-language";
 
@@ -59,9 +58,9 @@ export default function Home() {
             <strong>{copy.guidance}</strong>
           </p>
           <div className="cta-group">
-            <Link className="primary-cta" href="/courses">
+            <CourseLink className="primary-cta">
               {copy.cta}
-            </Link>
+            </CourseLink>
             <button
               className="video-button"
               type="button"
