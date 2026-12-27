@@ -18,7 +18,7 @@ const topics = new Map(lessons.map(item => [item.id, item]));
 type Profile = { number: string; saved: string[] };
 type Mode = "login" | "register";
 type Labels = (typeof copy)[keyof typeof copy];
-const formErrors = ["invalidEmail", "invalidPassword", "weakPassword", "mismatch", "taken", "credentials", "busy"] as const;
+const formErrors = ["invalidEmail", "invalidPassword", "missingSymbol", "weakPassword", "mismatch", "taken", "credentials", "busy"] as const;
 type Message = "cancelled" | "failure" | "expired" | "changed" | (typeof formErrors)[number];
 type Status = "loading" | "pending" | "ready" | "passwordOnly" | "failed";
 
@@ -242,9 +242,11 @@ export default function Account() {
       const email = String(fields.get("email") ?? "").trim();
       const password = String(fields.get("password") ?? "");
       if (mode === "register") {
-        const length = Array.from(password.normalize("NFC")).length;
-        if (length < 15 || length > 128) throw new Error("invalidPassword");
-        if (password.normalize("NFC") !== String(fields.get("confirmation") ?? "").normalize("NFC")) throw new Error("mismatch");
+        const normalized = password.normalize("NFC");
+        const length = Array.from(normalized).length;
+        if (length < 8 || length > 128) throw new Error("invalidPassword");
+        if (!/[\p{P}\p{S}]/u.test(normalized)) throw new Error("missingSymbol");
+        if (normalized !== String(fields.get("confirmation") ?? "").normalize("NFC")) throw new Error("mismatch");
       }
       const result = await request({ action: "password", mode, email, password });
       signedIn(result.user);

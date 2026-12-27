@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { BlobPreconditionFailedError } from "@vercel/blob";
+import { passwordInput } from "../server/student-password.mjs";
 import { createAccountHandler } from "../server/student-account.mjs";
 
 const origin = "https://academy.example";
@@ -66,11 +67,35 @@ test("registration validates the address and counts Unicode code points", async 
   for (const email of ["", "student", "a b@example.com", "a@@example.com", null]) {
     await rejected(await api(post({ ...register, email })), 400, "invalidEmail");
   }
-  for (const password of ["", "🧡Small phrase!", "🌙".repeat(129), null]) {
+  for (const password of ["", "🧡Small!", "🌙".repeat(129), null]) {
     await rejected(await api(post({ ...register, password })), 400, "invalidPassword");
   }
   await signedIn(await api(post({ ...register, password: "🌙Soft sunlight!" })));
   await signedIn(await api(post({ ...register, email: "long@example.com", password: "🧡Café".repeat(25) + "123" })));
+});
+
+test("eight characters including a symbol allow registration and subsequent login", async () => {
+  const store = memoryStore();
+  const api = createAccountHandler(origin, store);
+  for (const password of ["Maple7!", "Pétale!", "Tierra#"]) {
+    await rejected(await api(post({ ...register, password })), 400, "invalidPassword");
+  }
+  for (const password of ["Maple763", "Місто 42", "Étéchaud", "Café sous les étoiles"]) {
+    await rejected(await api(post({ ...register, password })), 400, "missingSymbol");
+  }
+  assert.equal(store.rows.size, 0);
+  for (const symbol of ["!", "@", "#", "$", "_", "€"]) {
+    assert.equal(passwordInput({ ...register, password: "Maple76" + symbol }).error, undefined);
+  }
+  const password = "Maple76!";
+  const { cookie, number } = await signedIn(await api(post({ ...register, password })));
+  assert.equal((await api(post({ action: "logout", number }, cookie))).status, 200);
+  assert.equal((await signedIn(await api(post({ ...login, password })))).number, number);
+});
+
+test("existing logins without a symbol still reach password verification", () => {
+  const password = "Paper cranes over green fields";
+  assert.deepEqual(passwordInput({ ...login, password }), { email, password, register: false });
 });
 
 test("a password profile keeps bookmarks after logout without exposing credentials", async () => {
@@ -99,7 +124,7 @@ test("a password profile keeps bookmarks after logout without exposing credentia
 test("duplicate registration cannot replace credentials or mix two students' data", async () => {
   const api = createAccountHandler(origin, memoryStore());
   const first = await signedIn(await api(post(register)));
-  const other = { ...register, password: "Paper cranes over green fields" };
+  const other = { ...register, password: "Paper cranes over green fields!" };
   await rejected(await api(post({ ...other, email: email.toUpperCase() })), 409, "taken");
   const second = await signedIn(await api(post({ ...other, email: "another@example.com" })));
   const save = { action: "bookmark", number: first.number, save: true, lesson: "00.1" };

@@ -35,10 +35,12 @@ export function passwordInput(body) {
   const register = body.mode === "register";
   const password = typeof body.password === "string" ? body.password.normalize("NFC") : "";
   const length = Array.from(password).length;
-  if (length < 15 || length > 128 || !password.isWellFormed() || /[\r\n]/.test(password)) {
+  if (length < 8 || length > 128 || !password.isWellFormed() || /[\r\n]/.test(password)) {
     return register ? { error: "invalidPassword", status: 400 } : invalidLogin;
   }
   if (register && predictable(password, email)) return { error: "weakPassword", status: 400 };
+  // Apply new requirements at registration only. Existing profiles keep their original password.
+  if (register && !/[\p{P}\p{S}]/u.test(password)) return { error: "missingSymbol", status: 400 };
   return { email, password, register };
 }
 
