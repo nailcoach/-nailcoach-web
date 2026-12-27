@@ -7,6 +7,7 @@ import {
   verifyRegistrationResponse,
   verifyAuthenticationResponse,
 } from "@simplewebauthn/server";
+import { passwordInput, passwordStudent } from "./student-password.mjs";
 import lessons from "../app/courses/lessons.json" with { type: "json" };
 
 const allowedLessons = new Set(lessons.map(({ id }) => id));
@@ -57,8 +58,7 @@ async function requestBody(req) {
 }
 
 // Private store only. Create once with no overwrite, including parallel cold starts.
-async function loadSecret(store) {
-  const path = "configuration/v1/tickets.json";
+async function loadSecret(store, path = "configuration/v1/tickets.json") {
   let entry = await store.read(path);
   if (!entry) {
     const secret = randomBytes(48).toString("base64url");
@@ -116,7 +116,7 @@ async function finish(req, body, store, origin, password) {
       counter, saved: [], sessions: [], used: [] };
   } else {
     const entry = await store.read(path, { forUpdate: true });
-    if (!entry || entry.value.key !== response.id) return denied();
+    if (!entry?.value.key || entry.value.key !== response.id) return denied();
     student = entry.value;
     etag = entry.etag;
     const result = await verifyAuthenticationResponse({
@@ -134,10 +134,15 @@ async function finish(req, body, store, origin, password) {
   if (state.expires <= now || student.used.some(x => x.challenge === state.challenge)) return denied();
   if (student.used.length >= 12) return reply({ error: "busy" }, 429);
   student.used.push({ challenge: state.challenge, expires: state.expires });
+  return startSession(store, { id, student, etag });
+}
+
+async function startSession(store, { id, student, etag }) {
+  const now = Date.now();
   const token = randomBytes(32).toString("base64url");
   student.sessions = student.sessions.filter(x => x.expires > now).slice(-4);
   student.sessions.push({ hash: digest(token), expires: now + sessionTTL * 1000 });
-  await store.write(path, student, etag);
+  await store.write(studentFile(id), student, etag);
   return reply({ user: profile(id, student) }, 200, [
     cookie(ticket, "", 0), cookie(session, id + "." + token, sessionTTL),
   ]);
@@ -154,15 +159,17 @@ async function current(req, store) {
 
 export function createAccountHandler(origin, store) {
   let key;
+  let lookupKey;
+  let pendingPasswords = 0;
   // Short-lived limits per warm function instance, in addition to per-account checks.
   const clients = new Map();
-  function overLimit(req) {
+  function overLimit(req, scope = "all", limit = 60) {
     const address = req.headers.get("x-vercel-forwarded-for");
     if (!address) return false;
     const now = Date.now();
-    const id = digest(address);
+    const id = digest(scope + "/" + address);
     const current = clients.get(id);
-    if (current && current.until > now) return ++current.count > 60;
+    if (current && current.until > now) return ++current.count > limit;
     if (clients.size >= 2048) {
       for (const [key, item] of clients) if (item.until <= now) clients.delete(key);
       if (clients.size >= 2048) clients.delete(clients.keys().next().value);
@@ -187,6 +194,24 @@ export function createAccountHandler(origin, store) {
     if (overLimit(req)) return reply({ error: "busy" }, 429);
     const body = await requestBody(req).catch(() => null);
     if (!body) return reply({ error: "invalid" }, 400);
+    if (body.action === "password") {
+      if (!["register", "login"].includes(body.mode)) return denied();
+      const input = passwordInput(body);
+      if (input.error) return reply({ error: input.error }, input.status);
+      if (pendingPasswords >= 4 || overLimit(req, "password", 15) ||
+          (input.register && overLimit(req, "registration", 5))) {
+        return reply({ error: "busy" }, 429);
+      }
+      pendingPasswords++;
+      try {
+        lookupKey ??= await loadSecret(store, "configuration/v1/password-lookup.json");
+        const result = await passwordStudent(input, lookupKey, store, studentFile);
+        if (result.error) return reply({ error: result.error }, result.status);
+        return await startSession(store, result);
+      } finally {
+        pendingPasswords--;
+      }
+    }
     if (body.action === "begin" || body.action === "finish") {
       if (!["register", "login"].includes(body.mode)) return denied();
       key ??= await loadSecret(store);

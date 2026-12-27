@@ -24,7 +24,7 @@
   position: absolute;
   inset: 0 auto auto 0;
   width: 57%;
-  height: min(100%, max(840px, 100dvh));
+  height: min(100%, clamp(820px, 100dvh, 920px));
   z-index: -1;
   mask-image: linear-gradient(to right, black 60%, transparent), linear-gradient(black 82%, transparent);
   mask-composite: intersect;
@@ -47,7 +47,7 @@
 .account-page :is(h1,h2,p) { margin: 0; }
 .account-title {
   align-self: start;
-  padding-block: min(38dvh, 390px) 24px;
+  padding-block: clamp(315px, 42dvh, 395px) 24px;
 }
 .account-title h1 {
   font: 400 clamp(54px, 5.4vw, 84px)/1.04 var(--serif);
@@ -89,7 +89,7 @@
   font-size: 14px;
   line-height: 1.45;
 }
-.account-card :is(button,a,summary,select):focus-visible { outline: 2px solid var(--wine); outline-offset: 3px; }
+.account-card :is(button,a,summary,select,input):focus-visible { outline: 2px solid var(--wine); outline-offset: 3px; }
 .account-card button { background: transparent; border-radius: 30px; min-height: 44px; padding: 9px 16px; }
 .account-card button:disabled { cursor: default; }
 .account-card button:disabled:not(.account-primary) { opacity: .68; }
@@ -103,14 +103,15 @@
 .account-card .account-primary:not(:disabled):hover { background: #6e2846; }
 .account-card .account-primary:disabled { background: #745962; }
 .account-entry > button { width: 100%; }
+.account-entry h2 { display: flex; gap: 12px; align-items: center; font-size: clamp(28px, 2.75vw, 42px); }
 .account-mark {
   display: block;
+  flex-shrink: 0;
   box-sizing: content-box;
-  width: 28px;
-  height: 28px;
-  padding: 14px;
+  width: 22px;
+  height: 22px;
+  padding: 10px;
   border-radius: 50%;
-  margin-bottom: 24px;
   color: var(--wine);
   background: #f0dfd9;
   stroke: currentColor;
@@ -126,7 +127,56 @@
   line-height: 1.5;
 }
 .account-card .account-primary:not(.account-add) { margin-top: 24px; }
-.account-entry .account-register { border: 1px solid #ad7890; margin: 12px 0 4px; min-height: 50px; }
+.account-modes {
+  display: grid;
+  grid-template-columns: 2fr 3fr;
+  padding: 4px;
+  border-radius: 28px;
+  background: #f0e3dc;
+}
+.account-modes button { padding: 6px 8px; font-size: 14px; }
+.account-modes button[aria-pressed="true"] { background: #fffdf9; box-shadow: 0 2px 6px #472c3021; }
+.account-password-form fieldset { margin: 0; padding: 0; border: 0; min-inline-size: 0; }
+.account-password-form label { display: block; margin: 16px 0 7px; font-size: 14px; font-weight: 600; }
+.account-password-form input {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 13px;
+  border: 1px solid #b39d94;
+  border-radius: 12px;
+  font: 400 16px var(--sans);
+  color: #3a2d2b;
+  background: #fffdf9;
+}
+.account-secret { position: relative; }
+.account-secret input { padding-right: 50px; }
+.account-secret .account-reveal {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  top: 2px;
+  right: 2px;
+  width: 44px;
+  padding: 0;
+}
+.account-reveal svg {
+  width: 21px;
+  height: 21px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+}
+.account-password-form .account-note { margin-top: 7px; }
+.account-password-form .account-password-submit { width: 100%; }
+.account-keys { margin: 18px 0 6px; padding-top: 16px; border-top: 1px solid var(--line); text-align: center; }
+.account-keys button { width: 100%; }
+.account-keys .account-signin { border: 1px solid #ad7890; min-height: 46px; }
+.account-keys .account-register { padding-inline: 4px; font-size: 13px; }
+.account-keys details { margin-top: 0; text-align: left; }
+.account-keys summary { text-align: center; font-size: 13px; color: #675350; padding-block: 7px; }
+.account-keys button:not(:disabled):hover, .account-reveal:hover { background: #efdfd8; }
 .account-entry .account-retry { border: 1px solid var(--wine); margin-top: 12px; }
 .account-card [role="alert"] { margin-top: 12px; color: #922e37; }
 .account-card [role="status"] { margin-top: 8px; }
@@ -187,7 +237,6 @@
 @media (max-width: 1050px) {
   .account-layout { width: 90%; gap: 5%; grid-template-columns: .85fr 1.15fr; }
   .account-art { width: 51%; }
-  .account-title { padding-top: min(34dvh, 350px); }
   .account-title h1 { font-size: clamp(47px, 6vw, 62px); }
 }
 @media (max-width: 740px) {
@@ -205,7 +254,7 @@
   .account-title h1 { font-size: clamp(39px, 10.5vw, 57px); }
   .account-title p { margin-top: 18px; font-size: 15px; max-width: min(78%, 365px); }
   .account-card { border-radius: 24px; padding: clamp(21px, 5.6vw, 33px); }
-  .account-mark { width: 22px; height: 22px; padding: 10px; margin-bottom: 18px; }
+  .account-mark { width: 19px; height: 19px; padding: 8px; }
   .account-links { padding-top: 10px; margin-top: 18px; }
 }
 @media (max-width: 450px), (min-width: 741px) and (max-width: 790px) {
@@ -216,4 +265,6 @@
   .account-title h1 { font-size: 35px; }
   .account-title p { max-width: 95%; }
   .account-card h2 { font-size: 29px; }
+  .account-entry h2 { font-size: 26px; gap: 8px; }
+  .account-modes button { font-size: 13px; }
 }

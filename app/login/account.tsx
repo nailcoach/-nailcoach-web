@@ -16,8 +16,11 @@ const guestKey = "nailcoach:guest-bookmarks";
 const openGuest = "nailcoach:guest-open";
 const topics = new Map(lessons.map(item => [item.id, item]));
 type Profile = { number: string; saved: string[] };
-type Message = "cancelled" | "failure" | "expired" | "changed";
-type Status = "loading" | "pending" | "ready" | "unsupported" | "failed";
+type Mode = "login" | "register";
+type Labels = (typeof copy)[keyof typeof copy];
+const formErrors = ["invalidEmail", "invalidPassword", "weakPassword", "mismatch", "taken", "credentials", "busy"] as const;
+type Message = "cancelled" | "failure" | "expired" | "changed" | (typeof formErrors)[number];
+type Status = "loading" | "pending" | "ready" | "passwordOnly" | "failed";
 
 async function request(body?: object) {
   const res = await fetch(`${basePath}/api/account`, {
@@ -46,10 +49,85 @@ function Mark() {
   </svg>;
 }
 
+function PasswordField({ t, mode, confirm = false }: { t: Labels; mode: Mode; confirm?: boolean }) {
+  const [visible, setVisible] = useState(false);
+  const id = confirm ? "account-confirm" : "account-password";
+  const registering = mode === "register";
+  const toggle = confirm ? (visible ? t.hideConfirm : t.showConfirm) : (visible ? t.hide : t.show);
+  return (
+    <>
+      <label htmlFor={id}>{confirm ? t.confirm : registering ? t.newPassword : t.password}</label>
+      <div className="account-secret">
+        <input id={id} type={visible ? "text" : "password"} name={confirm ? "confirmation" : "password"}
+          required autoComplete={registering ? "new-password" : "current-password"}
+          autoCapitalize="none" autoCorrect="off" spellCheck={false}
+          aria-describedby={registering && !confirm ? "account-rule" : undefined} />
+        <button type="button" className="account-reveal" aria-label={toggle} title={toggle} aria-controls={id}
+          onClick={() => setVisible(value => !value)}>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
+            <circle cx="12" cy="12" r="3" />
+            {visible && <path d="m3 3 18 18" />}
+          </svg>
+        </button>
+      </div>
+      {registering && !confirm && <p className="account-note" id="account-rule">{t.rule}</p>}
+    </>
+  );
+}
+
+function PasswordForm({ t, busy, message, clear, submit, initialMode }: {
+  initialMode: Mode;
+  t: Labels;
+  busy: boolean;
+  message: Message | null;
+  clear: () => void;
+  submit: (mode: Mode, fields: FormData) => void;
+}) {
+  const [mode, setMode] = useState<Mode>(initialMode);
+  const registering = mode === "register";
+  function switchMode(next: Mode) {
+    if (mode === next) return;
+    clear();
+    setMode(next);
+  }
+  return (
+    <>
+      <div className="account-modes">
+        <button className="account-mode-login" aria-pressed={!registering} disabled={busy}
+          onClick={() => switchMode("login")}>{t.signIn}</button>
+        <button className="account-mode-register" aria-pressed={registering} disabled={busy}
+          onClick={() => switchMode("register")}>{t.register}</button>
+      </div>
+      <form method="post" className="account-password-form" onInput={clear}
+        onSubmit={event => {
+          event.preventDefault();
+          submit(mode, new FormData(event.currentTarget));
+        }}>
+        <fieldset disabled={busy}>
+          <label htmlFor="account-email">{t.email}</label>
+          <input id="account-email" type="email" name="email" autoComplete="username" inputMode="email"
+            autoCorrect="off" autoCapitalize="none" spellCheck={false} required maxLength={254} />
+          <PasswordField key={mode} t={t} mode={mode} />
+          {registering && <>
+            <PasswordField t={t} mode={mode} confirm />
+            <p className="account-note">{t.recovery}</p>
+          </>}
+          {message && <p role="alert">{t[message]}</p>}
+          <button type="submit" className="account-primary account-password-submit">
+            {registering ? t.signUp : t.signIn}
+          </button>
+        </fieldset>
+      </form>
+    </>
+  );
+}
+
 export default function Account() {
   const { code } = useSiteLanguage();
   const t = copy[code];
   const course = courses[code];
+  const [initialMode, setInitialMode] = useState<Mode>("login");
   const [status, setStatus] = useState<Status>("loading");
   const [user, setUser] = useState<Profile | null>(null);
   const [guest, setGuest] = useState<string[] | null>(null);
@@ -60,9 +138,12 @@ export default function Account() {
   const updates = useRef<BroadcastChannel | null>(null);
   const saved = user?.saved ?? guest;
   const chosen = topics.get(selected);
+  const showForm = !saved && (status === "ready" || status === "passwordOnly");
 
   useEffect(() => {
     let active = true;
+    // A direct registration link opens the form, never the device's passkey prompt.
+    const registerLink = new URLSearchParams(window.location.search).get("mode") === "register";
     const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel("nc-account") : null;
     updates.current = channel;
     let version = 0;
@@ -70,12 +151,14 @@ export default function Account() {
       const requestId = ++version;
       request().then(({ enabled, user }) => {
         if (!active || version !== requestId) return;
-        setStatus(!enabled ? "pending" : browserSupportsWebAuthn() ? "ready" : "unsupported");
+        setStatus(!enabled ? "pending" : browserSupportsWebAuthn() ? "ready" : "passwordOnly");
         setUser(user ?? null);
+        const showRegistration = !user && requestId === 1 && registerLink;
+        setInitialMode(showRegistration ? "register" : "login");
         setMessage(null);
         setSelected("");
         try {
-          if (user) sessionStorage.removeItem(openGuest);
+          if (user || showRegistration) sessionStorage.removeItem(openGuest);
           setGuest(!user && sessionStorage.getItem(openGuest) === "1" ? readGuest() : null);
         } catch { setTemporary(true); }
       }).catch(() => {
@@ -112,6 +195,7 @@ export default function Account() {
   }
 
   function enterGuest() {
+    setInitialMode("login");
     setMessage(null);
     setSelected("");
     try {
@@ -137,14 +221,37 @@ export default function Account() {
         setMessage(reason);
         if (reason === "changed") setStatus("failed");
       } else {
-        setMessage(reason === "cancelled" || reason === "denied" ? "cancelled" : "failure");
+        const formError = formErrors.find(key => key === reason);
+        setMessage(formError ?? (reason === "cancelled" || reason === "denied" ? "cancelled" : "failure"));
       }
     } finally {
       setBusy(false);
     }
   }
 
-  function authenticate(mode: "login" | "register") {
+  function signedIn(student: Profile) {
+    setInitialMode("login");
+    setUser(student);
+    setGuest(null);
+    setSelected("");
+    notify();
+  }
+
+  function withPassword(mode: Mode, fields: FormData) {
+    return perform(async () => {
+      const email = String(fields.get("email") ?? "").trim();
+      const password = String(fields.get("password") ?? "");
+      if (mode === "register") {
+        const length = Array.from(password.normalize("NFC")).length;
+        if (length < 15 || length > 128) throw new Error("invalidPassword");
+        if (password.normalize("NFC") !== String(fields.get("confirmation") ?? "").normalize("NFC")) throw new Error("mismatch");
+      }
+      const result = await request({ action: "password", mode, email, password });
+      signedIn(result.user);
+    });
+  }
+
+  function authenticate(mode: Mode) {
     return perform(async () => {
       const { options } = await request({ action: "begin", mode });
       const credential = await (mode === "register"
@@ -152,10 +259,7 @@ export default function Account() {
         : startAuthentication({ optionsJSON: options })
       ).catch(() => { throw new Error("cancelled"); });
       const result = await request({ action: "finish", mode, credential });
-      setUser(result.user);
-      setGuest(null);
-      setSelected("");
-      notify();
+      signedIn(result.user);
     });
   }
 
@@ -248,25 +352,28 @@ export default function Account() {
               </section>
             ) : (
               <section className="account-entry">
-                <Mark />
-                <h2>{status === "pending" || status === "unsupported" ? t.guest : t.welcome}</h2>
+                <h2><Mark />{status === "pending" ? t.guest : t.welcome}</h2>
                 {status === "loading" ? <p role="status">{t.loading}</p> : <>
-                  {status === "ready" ? <>
-                    <p>{t.passkey}</p>
-                    <details><summary>{t.detail}</summary><p>{t.explanation}</p></details>
-                    <button className="account-primary account-signin" disabled={busy} onClick={() => authenticate("login")}>{t.login}</button>
-                    <button className="account-register" disabled={busy} onClick={() => authenticate("register")}>{t.register}</button>
+                  {status === "ready" || status === "passwordOnly" ? <>
+                    <PasswordForm initialMode={initialMode} t={t} busy={busy} message={message === "cancelled" ? null : message}
+                      clear={() => setMessage(null)} submit={withPassword} />
+                    {status === "ready" && <div className="account-keys">
+                      <button className="account-signin" disabled={busy} onClick={() => authenticate("login")}>{t.login}</button>
+                      <button className="account-register" disabled={busy} onClick={() => authenticate("register")}>{t.registerKey}</button>
+                      {message === "cancelled" && <p role="alert">{t.cancelled}</p>}
+                      <details><summary>{t.detail}</summary><p>{t.explanation}</p></details>
+                    </div>}
                   </> : status === "failed" ? <>
                     <p>{message ? t[message] : t.failure}</p>
                     <button className="account-retry" onClick={() => window.location.reload()}>{t.retry}</button>
                   </> : <p>{t[status]}</p>}
-                  <button className={"account-guest" + (status === "ready" ? "" : " account-primary")}
+                  <button className={"account-guest" + (showForm ? "" : " account-primary")}
                     disabled={busy} onClick={enterGuest}>{t.enter}</button>
-                  {status !== "ready" && <p className="account-note">{temporary ? t.temporary : t.privateNote}</p>}
+                  {!showForm && <p className="account-note">{temporary ? t.temporary : t.privateNote}</p>}
                 </>}
               </section>
             )}
-            {message && status !== "failed" && <p role="alert">{t[message]}</p>}
+            {message && !showForm && status !== "failed" && <p role="alert">{t[message]}</p>}
             {busy && <p role="status">{t.working}</p>}
             <nav className="account-links" aria-label={course.title + " " + course.subtitle}>
               <CourseLink>{course.action} <span aria-hidden="true">↗</span></CourseLink>

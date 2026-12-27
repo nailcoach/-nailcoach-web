@@ -1,0 +1,145 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { BlobPreconditionFailedError } from "@vercel/blob";
+import { createAccountHandler } from "../server/student-account.mjs";
+
+const origin = "https://academy.example";
+const url = origin + "/api/account";
+const email = "student+one@example.com";
+const password = "  Café sous les étoiles 🌙  ";
+const register = { action: "password", mode: "register", email, password };
+const login = { ...register, mode: "login" };
+
+function memoryStore() {
+  const rows = new Map();
+  return {
+    rows,
+    async read(path) {
+      return structuredClone(rows.get(path) ?? null);
+    },
+    async write(path, value, previous) {
+      if (rows.get(path)?.etag !== previous) throw new BlobPreconditionFailedError();
+      rows.set(path, { etag: crypto.randomUUID(), value: structuredClone(value) });
+    },
+  };
+}
+
+function post(data, cookie = "", source = origin) {
+  return new Request(url, {
+    method: "POST",
+    headers: { origin: source, "Content-Type": "application/json", cookie },
+    body: JSON.stringify(data),
+  });
+}
+
+async function signedIn(response, saved = []) {
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get("cache-control"), /no-store/);
+  const session = response.headers.getSetCookie().find(item => item.startsWith("__Host-nc-session="));
+  for (const flag of ["Secure", "HttpOnly", "SameSite=Strict", "Path=/"]) {
+    assert.ok(session?.includes(flag));
+  }
+  const body = await response.json();
+  const number = body.user.number;
+  assert.match(number, /^[a-zA-Z0-9_-]{8}$/);
+  assert.deepEqual(body, { user: { number, saved } });
+  return { cookie: session.split(";")[0], number };
+}
+
+async function rejected(response, status, error) {
+  assert.equal(response.status, status);
+  assert.equal((await response.json()).error, error);
+  assert.doesNotMatch(response.headers.get("set-cookie") ?? "", /__Host-nc-session=[^;]/);
+}
+
+test("password registration respects guest-only mode and origin restrictions", async () => {
+  const store = memoryStore();
+  const api = createAccountHandler(origin, store);
+  const guest = createAccountHandler(origin, null);
+  await rejected(await guest(post(register)), 503, "unavailable");
+  await rejected(await api(post(register, "", "https://other.example")), 403, "denied");
+  assert.equal(store.rows.size, 0);
+});
+
+test("registration validates the address and counts Unicode code points", async () => {
+  const api = createAccountHandler(origin, memoryStore());
+  for (const email of ["", "student", "a b@example.com", "a@@example.com", null]) {
+    await rejected(await api(post({ ...register, email })), 400, "invalidEmail");
+  }
+  for (const password of ["", "🧡Small phrase!", "🌙".repeat(129), null]) {
+    await rejected(await api(post({ ...register, password })), 400, "invalidPassword");
+  }
+  await signedIn(await api(post({ ...register, password: "🌙Soft sunlight!" })));
+  await signedIn(await api(post({ ...register, email: "long@example.com", password: "🧡Café".repeat(25) + "123" })));
+});
+
+test("a password profile keeps bookmarks after logout without exposing credentials", async () => {
+  const store = memoryStore();
+  const api = createAccountHandler(origin, store);
+  const { cookie, number } = await signedIn(await api(post({ ...register, email: "  " + email.toUpperCase() + " " })));
+  const records = JSON.stringify([...store.rows]);
+  assert.ok(!records.toLowerCase().includes(email));
+  assert.ok(!records.includes(password.trim()));
+  assert.ok(!records.includes(cookie.split(".").at(-1)));
+
+  const save = { action: "bookmark", number, save: true, lesson: "00.2" };
+  const result = await api(post(save, cookie));
+  assert.deepEqual(await result.json(), { user: { number, saved: ["00.2"] } });
+  assert.equal((await api(post({ action: "logout", number }, cookie))).status, 200);
+  await rejected(await api(post(save, cookie)), 401, "expired");
+
+  const fresh = createAccountHandler(origin, store);
+  await rejected(await fresh(post({ ...login, password: password.trim() })), 401, "credentials");
+  await rejected(await fresh(post({ ...login, email: "unknown@example.com" })), 401, "credentials");
+  const next = await signedIn(await fresh(post({ ...login, password: password.normalize("NFD") })), ["00.2"]);
+  assert.equal(next.number, number);
+  assert.notEqual(next.cookie, cookie);
+});
+
+test("duplicate registration cannot replace credentials or mix two students' data", async () => {
+  const api = createAccountHandler(origin, memoryStore());
+  const first = await signedIn(await api(post(register)));
+  const other = { ...register, password: "Paper cranes over green fields" };
+  await rejected(await api(post({ ...other, email: email.toUpperCase() })), 409, "taken");
+  const second = await signedIn(await api(post({ ...other, email: "another@example.com" })));
+  const save = { action: "bookmark", number: first.number, save: true, lesson: "00.1" };
+  await rejected(await api(post(save, second.cookie)), 409, "changed");
+  assert.equal((await api(post(save, first.cookie))).status, 200);
+  const state = await api(new Request(url, { headers: { cookie: second.cookie } }));
+  assert.deepEqual(await state.json(), { enabled: true, user: { number: second.number, saved: [] } });
+  assert.equal((await signedIn(await api(post(login)), ["00.1"])).number, first.number);
+});
+
+test("temporary sign-in limit survives a new handler and expires after 15 minutes", async t => {
+  const store = memoryStore();
+  const api = createAccountHandler(origin, store);
+  const now = Date.now();
+  const clock = t.mock.method(Date, "now", () => now);
+  const first = await signedIn(await api(post(register)));
+  for (let i = 0; i < 5; i++) {
+    await rejected(await api(post({ ...login, password: password.trim() })), 401, "credentials");
+  }
+  const fresh = createAccountHandler(origin, store);
+  await rejected(await fresh(post(login)), 429, "busy");
+  clock.mock.mockImplementation(() => now + 15 * 60_000 + 1);
+  assert.equal((await signedIn(await fresh(post(login)))).number, first.number);
+});
+
+test("registration rejects predictable choices before creating a record", async () => {
+  const store = memoryStore();
+  const api = createAccountHandler(origin, store);
+  for (const password of [email, " ".repeat(18), "NailCoachAI2027!", "123456789012345"]) {
+    await rejected(await api(post({ ...register, password })), 400, "weakPassword");
+  }
+  assert.equal(store.rows.size, 0);
+});
+
+test("simultaneous signups for one address can only create one profile", async () => {
+  const store = memoryStore();
+  const first = createAccountHandler(origin, store);
+  const second = createAccountHandler(origin, store);
+  const responses = await Promise.all([first(post(register)), second(post(register))]);
+  assert.deepEqual(responses.map(item => item.status).sort(), [200, 409]);
+  const winner = await signedIn(responses.find(item => item.ok));
+  assert.equal((await signedIn(await second(post(login)))).number, winner.number);
+});
