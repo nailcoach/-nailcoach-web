@@ -203,6 +203,21 @@
   font-size: 13px;
 }
 .account-tools .account-signout { padding: 0; min-height: 36px; font-size: 13px; }
+.account-dashboard .account-admin {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 20px;
+  padding: 12px 16px;
+  min-height: 46px;
+  border-radius: 14px;
+  color: #71304c;
+  background: #f2e3e1;
+  font-size: 15px;
+  font-weight: 600;
+}
+.account-admin span { font-size: 19px; }
 .account-dashboard form { margin-top: 26px; }
 .account-dashboard label { font-size: 14px; font-weight: 600; }
 .account-choice {

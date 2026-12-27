@@ -15,7 +15,7 @@ const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 const guestKey = "nailcoach:guest-bookmarks";
 const openGuest = "nailcoach:guest-open";
 const topics = new Map(lessons.map(item => [item.id, item]));
-type Profile = { number: string; saved: string[]; method: "password" | "passkey"; verified: boolean };
+type Profile = { number: string; saved: string[]; method: "password" | "passkey"; verified: boolean; owner?: true };
 type Mode = "login" | "register";
 type Labels = (typeof copy)[keyof typeof copy];
 const formErrors = ["invalidEmail", "invalidPassword", "missingSymbol", "weakPassword", "mismatch", "taken", "credentials", "busy",
@@ -506,6 +506,9 @@ export default function Account() {
                   <span>{user ? t.signed + " · " + user.number : t.guest}</span>
                   <button disabled={busy} className="account-signout" onClick={leave}>{user ? t.logout : t.leave}</button>
                 </div>
+                {user?.owner && <Link className="account-admin" href="/admin/" prefetch={false}>
+                  {t.admin} <span aria-hidden="true">↗</span>
+                </Link>}
                 <h2>{t.saved}</h2>
                 <p>{course.title} {course.subtitle}</p>
                 {!user && <p className="account-note">{temporary ? t.temporary : t.privateNote}</p>}

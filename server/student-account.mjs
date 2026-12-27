@@ -1,5 +1,5 @@
 import { BlobPreconditionFailedError } from "@vercel/blob";
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { sealData, unsealData } from "iron-session";
 import {
   generateRegistrationOptions,
@@ -7,6 +7,7 @@ import {
   verifyRegistrationResponse,
   verifyAuthenticationResponse,
 } from "@simplewebauthn/server";
+import { cookie, current, digest, grantName, isId, isOwner, loadSecret, readCookie, reply, requestBody, session, studentFile } from "./account-session.mjs";
 import { consumeCode, prepareCode } from "./account-mail.mjs";
 import { checkPassword, emailId, newPassword, normalizeEmail, passwordInput, passwordStudent } from "./student-password.mjs";
 import lessons from "../app/courses/lessons.json" with { type: "json" };
@@ -15,68 +16,15 @@ const allowedLessons = new Set(lessons.map(({ id }) => id));
 const challengeTTL = 120;
 const sessionTTL = 12 * 60 * 60;
 const ticket = "__Host-nc-ticket";
-const session = "__Host-nc-session";
-const isId = value => typeof value === "string" && /^[a-zA-Z0-9_-]{43}$/.test(value);
-const digest = value => createHash("sha256").update(value).digest("base64url");
-const studentFile = id => `students/v1/${id}.json`;
-const profile = (id, student) => ({
+const profile = (id, student, owner = false) => ({
+  ...(owner && { owner: true }),
   number: id.slice(0, 8), saved: student.saved,
   method: student.password ? "password" : "passkey", verified: student.verified === true,
 });
 
-function cookie(name, value, ttl) {
-  return `${name}=${value}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${ttl}`;
-}
-
-function readCookie(req, name) {
-  const part = req.headers.get("cookie")?.split(/;\s*/).find(item => item.startsWith(name + "="));
-  return part?.slice(name.length + 1) ?? "";
-}
-
-function reply(data, status = 200, cookies = []) {
-  const headers = new Headers({
-    "Cache-Control": "private, no-store, max-age=0",
-    "X-Content-Type-Options": "nosniff",
-    "Referrer-Policy": "no-referrer",
-    "Vary": "Cookie",
-  });
-  for (const item of cookies) headers.append("Set-Cookie", item);
-  return Response.json(data, { status, headers });
-}
-
 const denied = () => reply({ error: "denied" }, 401, [cookie(ticket, "", 0)]);
 const conflict = () => reply({ error: "changed" }, 409);
 const unavailable = () => reply({ enabled: false, error: "unavailable" }, 503);
-
-async function requestBody(req) {
-  const limit = 32768;
-  if (!req.body || Number(req.headers.get("content-length")) > limit) return null;
-  const chunks = [];
-  let size = 0;
-  for await (const part of req.body) {
-    size += part.byteLength;
-    if (size > limit) return null;
-    chunks.push(part);
-  }
-  return JSON.parse(Buffer.concat(chunks).toString("utf8"));
-}
-
-// Private store only. Create once with no overwrite, including parallel cold starts.
-async function loadSecret(store, path = "configuration/v1/tickets.json") {
-  let entry = await store.read(path);
-  if (!entry) {
-    const secret = randomBytes(48).toString("base64url");
-    try {
-      await store.write(path, { secret });
-    } catch {
-      // Another instance may have created the key first. Only use the persisted key.
-    }
-    entry = await store.read(path);
-  }
-  const secret = entry?.value?.secret;
-  if (typeof secret !== "string" || secret.length !== 64) throw new Error("Missing ticket key");
-  return secret;
-}
 
 async function begin(action, rpID, password, removal) {
   const register = action === "register";
@@ -145,25 +93,18 @@ async function finish(req, body, store, origin, password) {
   return startSession(store, { id, student, etag });
 }
 
-async function startSession(store, { id, student, etag }, deliver) {
+async function startSession(store, { id, student, etag }, deliver, owner = false) {
   const now = Date.now();
   const token = randomBytes(32).toString("base64url");
+  if (!etag) student.registeredAt = now;
+  student.lastActiveAt = now;
   student.sessions = student.sessions.filter(x => x.expires > now).slice(-4);
   student.sessions.push({ hash: digest(token), expires: now + sessionTTL * 1000 });
   await store.write(studentFile(id), student, etag);
   const sent = deliver && await deliver();
-  return reply({ user: profile(id, student), ...(sent && { verificationSent: true }) }, 200, [
+  return reply({ user: profile(id, student, owner), ...(sent && { verificationSent: true }) }, 200, [
     cookie(ticket, "", 0), cookie(session, id + "." + token, sessionTTL),
   ]);
-}
-
-async function current(req, store) {
-  const [id, token] = readCookie(req, session).split(".");
-  if (!isId(id) || !isId(token)) return null;
-  const entry = await store.read(studentFile(id), { forUpdate: req.method === "POST" });
-  const hash = digest(token);
-  if (!entry?.value.sessions.some(x => x.hash === hash && x.expires > Date.now())) return null;
-  return { ...entry, id, hash };
 }
 
 // A deletion assertion is bound to one session, account and action. A normal
@@ -186,9 +127,9 @@ async function confirmRemoval(req, found, response, origin, secret) {
 
 const invalidCode = () => reply({ error: "invalidCode" }, 400);
 const mailUnavailable = () => reply({ error: "mailUnavailable" }, 503);
-const clearSession = () => [cookie(session, "", 0), cookie(ticket, "", 0)];
+const clearSession = () => [cookie(session, "", 0), cookie(ticket, "", 0), cookie(grantName, "", 0)];
 
-export function createAccountHandler(origin, store, sendMail = null, defer = null) {
+export function createAccountHandler(origin, store, sendMail = null, defer = null, ownerEmail = null) {
   let key;
   let lookupKey;
   let pendingPasswords = 0;
@@ -208,6 +149,14 @@ export function createAccountHandler(origin, store, sendMail = null, defer = nul
     clients.set(id, { count: 1, until: now + 60000 });
     return false;
   }
+  async function accountProfile({ id, value }) {
+    if (ownerEmail && sendMail && value.password && value.verified === true) {
+      lookupKey ??= await loadSecret(store, "configuration/v1/password-lookup.json");
+      return profile(id, value, isOwner(id, value, ownerEmail, lookupKey));
+    }
+    return profile(id, value);
+  }
+
   async function mailKeys() {
     key ??= await loadSecret(store);
     lookupKey ??= await loadSecret(store, "configuration/v1/password-lookup.json");
@@ -236,6 +185,7 @@ export function createAccountHandler(origin, store, sendMail = null, defer = nul
         !await consumeCode(entry, id, "reset", body.code, key, store, path)) return invalidCode();
     entry.value.password = await newPassword(input.password);
     entry.value.sessions = [];
+    delete entry.value.adminCheck;
     await store.write(path, entry.value, entry.etag);
     return reply({ ok: true }, 200, clearSession());
   }
@@ -247,7 +197,7 @@ export function createAccountHandler(origin, store, sendMail = null, defer = nul
     if (req.method === "GET") {
       key ??= await loadSecret(store);
       const found = await current(req, store);
-      return reply({ enabled: true, ...(sendMail && { mail: true }), user: found ? profile(found.id, found.value) : null });
+      return reply({ enabled: true, ...(sendMail && { mail: true }), user: found ? await accountProfile(found) : null });
     }
     if (req.method !== "POST") return reply({ error: "method" }, 405);
     if (req.headers.get("origin") !== origin ||
@@ -295,7 +245,8 @@ export function createAccountHandler(origin, store, sendMail = null, defer = nul
           await mailKeys();
           deliver = prepareCode(result.student, result.id, "verify", input.email, body.lang, key, sendMail);
         }
-        return await startSession(store, result, deliver);
+        return await startSession(store, result, deliver,
+          Boolean(sendMail && isOwner(result.id, result.student, ownerEmail, lookupKey)));
       } finally {
         pendingPasswords--;
       }
@@ -349,13 +300,18 @@ export function createAccountHandler(origin, store, sendMail = null, defer = nul
       if (!value.password || value.verified ||
           !await consumeCode(found, id, "verify", body.code, key, store, studentFile(id))) return invalidCode();
       value.verified = true;
+      value.lastActiveAt = Date.now();
       delete value.mailTimes; // Start a separate cooldown for password recovery.
       value.sessions = value.sessions.filter(s => s.hash === hash);
       await store.write(studentFile(id), value, etag);
-      return reply({ user: profile(id, value) });
+      return reply({ user: await accountProfile(found) });
     }
     if (body.action === "logout") {
       value.sessions = value.sessions.filter(x => x.hash !== hash);
+      if (value.adminCheck?.bound === hash) {
+        delete value.adminCheck.challenge;
+        delete value.adminCheck.bound;
+      }
       await store.write(studentFile(id), value, etag);
       return reply({ user: null }, 200, clearSession());
     }
@@ -363,9 +319,10 @@ export function createAccountHandler(origin, store, sendMail = null, defer = nul
       return reply({ error: "invalid" }, 400);
     }
     const others = value.saved.filter(lesson => lesson !== body.lesson);
+    value.lastActiveAt = Date.now();
     value.saved = body.save ? [body.lesson, ...others] : others;
     await store.write(studentFile(id), value, etag);
-    return reply({ user: profile(id, value) });
+    return reply({ user: await accountProfile(found) });
   }
   return async req => {
     try {
