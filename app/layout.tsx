@@ -3,6 +3,7 @@ import localFont from "next/font/local";
 import "./globals.css";
 import "./about.css";
 import { IRINA_EXPERIENCE_LABEL } from "./site-content";
+import SiteLanguageSync from "./site-language-sync";
 import RotatePhoneScreen from "./rotate-phone-screen";
 
 const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
@@ -162,6 +163,7 @@ export default function RootLayout({
     <html lang="en" className={`${allura.variable} ${inter.variable} ${playfair.variable}`}>
       <body>
         {children}
+        <SiteLanguageSync />
         <RotatePhoneScreen />
         <script
           type="application/ld+json"

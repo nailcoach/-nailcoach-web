@@ -1,13 +1,8 @@
-import Image from "next/image";
-import Link from "next/link";
+import SectionContent from "./section-content";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 const pages: Record<string, { title: string; description: string }> = {
-  courses: {
-    title: "Courses",
-    description: "Explore professional nail education courses by Irina Klapsha.",
-  },
   "ai-mentor": {
     title: "AI Mentor",
     description: "Discover the Nail Coach AI learning experience.",
@@ -63,51 +58,7 @@ export default async function PlaceholderPage({
 }) {
   const { slug } = await params;
   const page = pages[slug];
-  const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
-
   if (!page) notFound();
 
-  return (
-    <main className="placeholder-page">
-      <Image
-        src={`${basePath}/hero-background-v2.png`}
-        alt=""
-        fill
-        priority
-        sizes="100vw"
-        unoptimized
-      />
-      <section
-        className={`placeholder-card${slug === "contacts" ? " contacts-card" : ""}`}
-      >
-        <p className="eyebrow">NAIL COACH BY IRINA KLAPSHA</p>
-        <h1>{page.title}</h1>
-        {slug === "contacts" && (
-          <address className="contact-list">
-            <a
-              className="contact-link"
-              href="mailto:nailcoach.ai@gmail.com"
-            >
-              <span className="contact-label">Email</span>
-              <span className="contact-value">nailcoach.ai@gmail.com</span>
-            </a>
-            <a
-              className="contact-link"
-              href="https://www.instagram.com/nails_irinaklapsha/"
-              target="_blank"
-              rel="noreferrer"
-            >
-              <span className="contact-label">Instagram</span>
-              <span className="contact-value">
-                instagram.com/nails_irinaklapsha
-              </span>
-            </a>
-          </address>
-        )}
-        <Link className="back-home" href="/">
-          Back to Home
-        </Link>
-      </section>
-    </main>
-  );
+  return <SectionContent slug={slug} />;
 }

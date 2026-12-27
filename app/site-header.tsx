@@ -4,22 +4,24 @@ import Link from "next/link";
 import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { Icon } from "./site-icon";
 import { SITE_LANGUAGES, selectLanguage, useSiteLanguage } from "./site-language";
+import { navigationLabels } from "./site-navigation";
 
 const navigation = [
-  { label: "Home", href: "/" },
-  { label: "About Irina", href: "/about" },
-  { label: "Courses", href: "/courses" },
-  { label: "AI Mentor", href: "/ai-mentor" },
-  { label: "Pricing", href: "/pricing" },
-  { label: "Contacts", href: "/contacts" },
-];
+  { key: "home", href: "/" },
+  { key: "about", href: "/about" },
+  { key: "courses", href: "/courses" },
+  { key: "mentor", href: "/ai-mentor" },
+  { key: "pricing", href: "/pricing" },
+  { key: "contacts", href: "/contacts" },
+] as const;
 
 export function Brand({ onClick }: { onClick?: () => void }) {
+  const { code } = useSiteLanguage();
   return (
     <Link
       className="brand"
       href="/"
-      aria-label="Nail Coach AI — Irina Klapsha home"
+      aria-label={navigationLabels[code].brand}
       onClick={onClick}
     >
       <span className="brand-script">Nail Coach AI</span>
@@ -28,9 +30,10 @@ export function Brand({ onClick }: { onClick?: () => void }) {
   );
 }
 
-export default function SiteHeader({ active }: { active: "/" | "/about" }) {
+export default function SiteHeader({ active }: { active: string }) {
   const [languageOpen, setLanguageOpen] = useState(false);
   const language = useSiteLanguage();
+  const labels = navigationLabels[language.code];
   const picker = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLDialogElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -67,7 +70,7 @@ export default function SiteHeader({ active }: { active: "/" | "/about" }) {
     };
   }, [languageOpen]);
 
-  const links = navigation.map(({ href, label }) => (
+  const links = navigation.map(({ href, key }) => (
     <Link
       key={href}
       href={href}
@@ -75,14 +78,14 @@ export default function SiteHeader({ active }: { active: "/" | "/about" }) {
       className={active === href ? "active" : undefined}
       onClick={() => menu.current?.close()}
     >
-      {label}
+      {labels[key]}
     </Link>
   ));
 
   return (
     <header className="topbar">
       <Brand />
-      <nav className="desktop-nav" aria-label="Main navigation">
+      <nav className="desktop-nav" aria-label={labels.mainNav}>
         {links}
       </nav>
       <div className="header-actions">
@@ -98,14 +101,14 @@ export default function SiteHeader({ active }: { active: "/" | "/about" }) {
           <button
             className="language-button"
             type="button"
-            aria-label={`Language preference: ${language.label}`}
+            aria-label={`${labels.language}: ${language.label}`}
             aria-expanded={languageOpen}
             onClick={() => setLanguageOpen((open) => !open)}
           >
             {language.shortLabel} <Icon name="chevron" />
           </button>
           {languageOpen && (
-            <div className="language-menu" role="group" aria-label="Language preference">
+            <div className="language-menu" role="group" aria-label={labels.language}>
               {SITE_LANGUAGES.map(({ code, label }) => (
                 <button
                   type="button"
@@ -124,12 +127,12 @@ export default function SiteHeader({ active }: { active: "/" | "/about" }) {
             </div>
           )}
         </div>
-        <Link className="login-button" href="/login">Log In</Link>
+        <Link className="login-button" href="/login" aria-current={active === "/login" ? "page" : undefined}>{labels.login}</Link>
         <button
           className="menu-button"
           ref={menuButton}
           type="button"
-          aria-label="Open menu"
+          aria-label={labels.openMenu}
           aria-haspopup="dialog"
           onClick={() => {
             setLanguageOpen(false);
@@ -141,18 +144,18 @@ export default function SiteHeader({ active }: { active: "/" | "/about" }) {
       </div>
       <dialog
         className="mobile-menu-panel"
-        aria-label="Site menu"
+        aria-label={labels.siteMenu}
         ref={menu}
         onClose={() => menuButton.current?.focus({ preventScroll: true })}
         style={style}
       >
         <div className="mobile-menu-top">
           <Brand onClick={() => menu.current?.close()} />
-          <button className="close-button" type="button" aria-label="Close menu" onClick={() => menu.current?.close()}>
+          <button className="close-button" type="button" aria-label={labels.closeMenu} onClick={() => menu.current?.close()}>
             <Icon name="close" />
           </button>
         </div>
-        <nav aria-label="Mobile navigation">{links}</nav>
+        <nav aria-label={labels.mobileNav}>{links}</nav>
       </dialog>
     </header>
   );

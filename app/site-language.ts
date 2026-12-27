@@ -27,7 +27,16 @@ function readLanguage() {
 
 function subscribe(listener: () => void) {
   window.addEventListener(changeEvent, listener);
-  return () => window.removeEventListener(changeEvent, listener);
+  function syncOtherTab(event: StorageEvent) {
+    if (event.key !== storageKey && event.key !== null) return;
+    sessionLanguage = undefined;
+    listener();
+  }
+  window.addEventListener("storage", syncOtherTab);
+  return () => {
+    window.removeEventListener(changeEvent, listener);
+    window.removeEventListener("storage", syncOtherTab);
+  };
 }
 
 export function selectLanguage(code: SiteLanguageCode) {

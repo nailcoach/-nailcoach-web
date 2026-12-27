@@ -1,3 +1,7 @@
+@import "@fontsource-variable/playfair-display/wght.css";
+@import "@fontsource-variable/playfair-display/wght-italic.css";
+@import "@fontsource-variable/inter/wght.css";
+
 :root {
   --background: #e9e1dc;
   --text: #241f1e;
@@ -1372,4 +1376,63 @@ a:focus-visible {
     scroll-behavior: auto !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* Keep the established Latin type on the English pages. */
+main:is([lang="uk"], [lang="ru"]), .rotate-phone-screen:is([lang="uk"], [lang="ru"]) {
+  --serif: "Playfair Display Variable", var(--font-playfair), Georgia, serif;
+  --sans: "Inter Variable", var(--font-inter), Arial, sans-serif;
+  font-family: var(--sans);
+}
+
+.placeholder-page {
+  padding-block: max(110px, env(safe-area-inset-top) + 72px) max(32px, env(safe-area-inset-bottom));
+}
+.placeholder-page::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 168px;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(28, 20, 18, .71), transparent);
+}
+.placeholder-page:not([lang="en"]) h1 {
+  font-size: clamp(32px, 9.4vw, 59px);
+  line-height: 1.15;
+}
+
+.site-shell:not([lang="en"]) .headline-line { transform: none; }
+.site-shell:is([lang="ru"], [lang="uk"]) .coach-line { font-size: min(4.15vw, 7.2dvh, 76px); }
+.site-shell:is([lang="ru"], [lang="uk"]) .mentor-line { font-size: min(4.45vw, 7.5dvh, 79px); }
+.site-shell[lang="uk"] .personal-line { font-size: min(3.68vw, 6.6dvh, 66px); }
+.site-shell[lang="es"] .coach-line { font-size: min(4.85vw, 8.2dvh, 82px); }
+.site-shell:not([lang="en"]) .counter-signature small { font-size: clamp(8px, .65vw, 11px); }
+.site-shell:not([lang="en"]) .stat:first-child strong { font-size: clamp(13px, 1.1vw, 18px); }
+.site-shell:not([lang="en"]) .stat p { letter-spacing: -.015em; }
+@media (min-width: 1051px) and (max-width: 1240px) {
+  main:not([lang="en"]) .desktop-nav { margin-inline: 2.4vw 14px; gap: 1.45vw; }
+}
+@media (min-width: 681px) and (max-width: 1050px) {
+  .site-shell:not([lang="en"]) .personal-line { font-size: min(5.1vw, 6.4dvh); }
+  .site-shell:not([lang="en"]) .coach-line { font-size: min(5.5vw, 7.9dvh); }
+  .site-shell:not([lang="en"]) .mentor-line { font-size: min(5.6vw, 8dvh); }
+}
+@media (min-width: 681px) and (max-width: 1050px) and (orientation: portrait) {
+  .site-shell:not([lang="en"]) .personal-line { font-size: min(6.45vw, 53px); }
+  .site-shell:not([lang="en"]) .coach-line { font-size: min(7.1vw, 61px); }
+  .site-shell:not([lang="en"]) .mentor-line { font-size: min(7.3vw, 64px); }
+}
+@media (min-width: 821px) and (max-width: 1050px) and (orientation: landscape) {
+  .site-shell:not([lang="en"]) .stats { grid-template-columns: 1.35fr .95fr 1fr .8fr; }
+}
+@media (max-width: 680px) {
+  .placeholder-page { padding-top: max(82px, env(safe-area-inset-top) + 64px); }
+  .site-shell:not([lang="en"]) .personal-line { font-size: min(10vw, 49px); }
+  .site-shell:not([lang="en"]) .coach-line { font-size: min(11.65vw, 59px); }
+  .site-shell:not([lang="en"]) .mentor-line { font-size: min(11.5vw, 58px); }
+  .site-shell:not([lang="en"]) .eyebrow { letter-spacing: .12em; }
+}
+@media (min-width: 360px) and (max-width: 680px) {
+  .site-shell:not([lang="en"]) .stats { grid-template-columns: 1.36fr 1fr 1fr .78fr; }
 }

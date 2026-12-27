@@ -3,6 +3,8 @@
 import Image from "next/image";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { useSiteLanguage } from "../site-language";
+import { galleryCopy, localizeCertificate } from "./gallery-copy";
 import { fullCertificateCollection } from "./full-certificate-collection";
 
 type Certificate = {
@@ -130,30 +132,33 @@ function CertificateCard({
   certificate: Certificate;
   onOpen: (certificate: Certificate) => void;
 }) {
+  const { code } = useSiteLanguage();
+  const copy = galleryCopy[code];
+  const caption = localizeCertificate(certificate, code);
   return (
     <button
       className="about-certificate-card"
       type="button"
       onClick={() => onOpen(certificate)}
-      aria-label={`Open ${certificate.title} certificate`}
+      aria-label={copy.open(certificate.title)}
     >
       <span className="about-certificate-media">
         <Image
           src={certificate.src}
-          alt={certificate.alt}
+          alt={caption.alt}
           fill
           sizes="(max-width: 720px) 45vw, (max-width: 1100px) 30vw, 380px"
           unoptimized
         />
         <span className="about-certificate-open" aria-hidden="true">
           <span>＋</span>
-          OPEN DOCUMENT
+          {copy.openDocument}
         </span>
       </span>
       <span className="about-certificate-copy">
         <small>{certificate.issuer}</small>
         <strong>{certificate.title}</strong>
-        <span>{certificate.year}</span>
+        <span>{caption.year}</span>
       </span>
     </button>
   );
@@ -166,13 +171,15 @@ function FullCertificateCollectionCard({
   onOpen: () => void;
   cardRef: React.RefObject<HTMLButtonElement | null>;
 }) {
+  const { code } = useSiteLanguage();
+  const copy = galleryCopy[code];
   return (
     <button
       className="about-certificate-card about-full-collection-card"
       type="button"
       onClick={onOpen}
       ref={cardRef}
-      aria-label="Open Irina’s full certificate collection"
+      aria-label={copy.openAll}
     >
       <span className="about-certificate-media about-full-collection-media">
         <span className="about-full-collection-stack" aria-hidden="true">
@@ -206,25 +213,28 @@ function FullCertificateCollectionCard({
         </span>
         <span className="about-full-collection-count" aria-hidden="true">
           {fullCertificateCollection.length}
-          <small>DOCUMENTS</small>
+          <small>{copy.documents(fullCertificateCollection.length)}</small>
         </span>
         <span className="about-certificate-open" aria-hidden="true">
           <span>＋</span>
-          OPEN DOCUMENT
+          {copy.openDocument}
         </span>
       </span>
       <span className="about-certificate-copy">
-        <small>Complete certificate archive</small>
-        <strong>Irina’s Full Certificate Collection</strong>
-        <span>{fullCertificateCollection.length} unique documents</span>
+        <small>{copy.archive}</small>
+        <strong>{copy.collection}</strong>
+        <span>{copy.count(fullCertificateCollection.length)}</span>
       </span>
     </button>
   );
 }
 
 export default function CertificateGallery() {
+  const { code } = useSiteLanguage();
+  const copy = galleryCopy[code];
   const [activeCertificate, setActiveCertificate] =
     useState<Certificate | null>(null);
+  const caption = activeCertificate && localizeCertificate(activeCertificate, code);
   const [activeFullCertificateIndex, setActiveFullCertificateIndex] = useState<
     number | null
   >(null);
@@ -345,7 +355,10 @@ export default function CertificateGallery() {
   const activeFullCertificate =
     activeFullCertificateIndex === null
       ? null
-      : fullCertificateCollection[activeFullCertificateIndex];
+      : localizeCertificate(fullCertificateCollection[activeFullCertificateIndex], code, {
+          position: activeFullCertificateIndex + 1,
+          total: fullCertificateCollection.length,
+        });
 
   const handleFullCollectionTouchStart = (
     event: React.TouchEvent<HTMLDivElement>,
@@ -377,12 +390,12 @@ export default function CertificateGallery() {
         >
           <div className="about-certificate-heading">
             <div>
-              <span>SELECTED ARCHIVE</span>
+              <span>{copy.selected}</span>
               <h3 id="professional-certificates-title">
-                Professional certifications
+                {copy.professional}
               </h3>
             </div>
-            <p>Tap any document to examine the original in full.</p>
+            <p>{copy.hint}</p>
           </div>
           <div className="about-certificate-grid">
             {professionalCertificates.map((certificate) => (
@@ -405,15 +418,12 @@ export default function CertificateGallery() {
         >
           <div className="about-certificate-heading">
             <div>
-              <span>JUDGING IN THE USA</span>
+              <span>{copy.judging}</span>
               <h3 id="judging-certificates-title">
-                Official judging records
+                {copy.records}
               </h3>
             </div>
-            <p>
-              Los Angeles and New York were in-person events. Chicago was an
-              online judging appointment.
-            </p>
+            <p>{copy.events}</p>
           </div>
           <div className="about-certificate-grid about-judging-grid">
             {judgingCertificates.map((certificate) => (
@@ -427,7 +437,7 @@ export default function CertificateGallery() {
         </section>
       </div>
 
-      {activeCertificate ? (
+      {activeCertificate && caption ? (
         <div
           className="about-certificate-modal"
           role="dialog"
@@ -443,7 +453,7 @@ export default function CertificateGallery() {
               type="button"
               onClick={closeModal}
               ref={closeButtonRef}
-              aria-label="Close certificate"
+              aria-label={copy.close}
             >
               ×
             </button>
@@ -451,7 +461,7 @@ export default function CertificateGallery() {
             <div className="about-certificate-modal-visual">
               <Image
                 src={activeCertificate.src}
-                alt={activeCertificate.alt}
+                alt={caption.alt}
                 fill
                 sizes="(max-width: 760px) 94vw, 70vw"
                 unoptimized
@@ -464,15 +474,15 @@ export default function CertificateGallery() {
               <h3 id="certificate-modal-title">
                 {activeCertificate.title}
               </h3>
-              <strong>{activeCertificate.year}</strong>
-              {activeCertificate.note ? (
-                <p>{activeCertificate.note}</p>
+              <strong>{caption.year}</strong>
+              {caption.note ? (
+                <p>{caption.note}</p>
               ) : null}
               <div className="about-certificate-modal-actions">
                 <button
                   type="button"
                   onClick={() => moveCertificate(-1)}
-                  aria-label="Previous certificate"
+                  aria-label={copy.previous}
                 >
                   ←
                 </button>
@@ -486,7 +496,7 @@ export default function CertificateGallery() {
                 <button
                   type="button"
                   onClick={() => moveCertificate(1)}
-                  aria-label="Next certificate"
+                  aria-label={copy.next}
                 >
                   →
                 </button>
@@ -516,7 +526,7 @@ export default function CertificateGallery() {
               type="button"
               onClick={closeFullCollection}
               ref={fullCollectionCloseButtonRef}
-              aria-label="Close certificate"
+              aria-label={copy.close}
             >
               ×
             </button>
@@ -535,19 +545,19 @@ export default function CertificateGallery() {
 
             <div
               className="about-full-collection-desktop-nav"
-              aria-label="Certificate navigation"
+              aria-label={copy.navigation}
             >
               <button
                 type="button"
                 onClick={() => moveFullCertificate(-1)}
-                aria-label="Previous certificate"
+                aria-label={copy.previous}
               >
                 ←
               </button>
               <button
                 type="button"
                 onClick={() => moveFullCertificate(1)}
-                aria-label="Next certificate"
+                aria-label={copy.next}
               >
                 →
               </button>
@@ -566,7 +576,7 @@ export default function CertificateGallery() {
                 <button
                   type="button"
                   onClick={() => moveFullCertificate(-1)}
-                  aria-label="Previous certificate"
+                  aria-label={copy.previous}
                 >
                   ←
                 </button>
@@ -577,7 +587,7 @@ export default function CertificateGallery() {
                 <button
                   type="button"
                   onClick={() => moveFullCertificate(1)}
-                  aria-label="Next certificate"
+                  aria-label={copy.next}
                 >
                   →
                 </button>

@@ -1,0 +1,62 @@
+.about-page:is([lang="ru"], [lang="uk"]) :is(.about-hero-script, .about-signature span) {
+  font-family: var(--serif);
+  font-style: italic;
+}
+
+.about-page:is([lang="ru"], [lang="uk"]) .about-signature span {
+  font-size: clamp(32px, 10vw, 42px);
+  line-height: 1;
+}
+
+.about-page:not([lang="en"]) .about-judge-badge :is(small, strong) {
+  font-size: 9px;
+  letter-spacing: 0.02em;
+}
+
+.about-page:not([lang="en"]) :is(.about-hero-links, .about-footer nav) {
+  flex-wrap: wrap;
+}
+
+.about-page:not([lang="en"]) .about-hero-copy h1 {
+  line-height: 1;
+}
+
+.about-page:not([lang="en"]) :is(h2, .about-timeline-copy h3, .about-principles h3) {
+  text-wrap: balance;
+  line-height: 1.06;
+  overflow-wrap: anywhere;
+  hyphens: auto;
+}
+
+.about-page:not([lang="en"]) :is(.about-stats p, .about-credential-proof span) {
+  letter-spacing: 0.04em;
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 961px) and (max-width: 1180px) {
+  .about-page:not([lang="en"]) .about-stats article {
+    padding-inline: 16px;
+  }
+}
+
+@media (max-width: 720px) {
+  .about-page:not([lang="en"]) h2 {
+    font-size: clamp(34px, 10.5vw, 55px);
+  }
+
+  .about-page:not([lang="en"]) .about-final-cta h2 {
+    font-size: clamp(39px, 12vw, 64px);
+  }
+
+  .about-page:not([lang="en"]) .about-outline-link {
+    padding-inline: 14px;
+    letter-spacing: 0.06em;
+  }
+}
+
+/* Keep the translated heading in view when a certificate receives focus. */
+.about-credentials { overflow: clip; }
+
+@media (min-width: 721px) and (max-width: 760px) {
+  .about-gallery-caption { min-width: 202px; padding-inline: 18px; }
+}

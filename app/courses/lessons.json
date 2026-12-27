@@ -1,0 +1,443 @@
+[
+  {
+    "id": "00.1",
+    "ru": "Карта курса, результат и маршрут ученика",
+    "en": "Course outline, goals and learning path",
+    "es": "Programa del curso, resultados de aprendizaje y recorrido formativo",
+    "uk": "Карта курсу, результат навчання та шлях учня"
+  },
+  {
+    "id": "00.2",
+    "ru": "Правила обучения, обратная связь и роль AI-ментора",
+    "en": "Course guidelines, feedback and the role of the AI mentor",
+    "es": "Normas del curso, retroalimentación y función del mentor de IA",
+    "uk": "Правила навчання, зворотний зв’язок і роль ШІ-наставника"
+  },
+  {
+    "id": "00.3",
+    "ru": "Входная диагностика и план приобретения комплекта",
+    "en": "Initial assessment and a plan for buying your kit",
+    "es": "Evaluación inicial y plan de compra del kit",
+    "uk": "Вхідне оцінювання та план придбання набору"
+  },
+  {
+    "id": "01.1",
+    "ru": "Профессия мастера и границы компетенции",
+    "en": "The nail technician’s role and scope of practice",
+    "es": "El trabajo del manicurista y los límites de su competencia",
+    "uk": "Професія майстра манікюру та межі його компетенції"
+  },
+  {
+    "id": "01.2",
+    "ru": "Профессиональные риски и средства защиты",
+    "en": "Workplace hazards and protective equipment",
+    "es": "Riesgos laborales y equipos de protección",
+    "uk": "Професійні ризики та засоби захисту"
+  },
+  {
+    "id": "01.3",
+    "ru": "Рабочее место: свет, вытяжка, чистая и грязная зоны",
+    "en": "Workstation lighting, dust extraction and separate clean and dirty areas",
+    "es": "Iluminación, extracción de polvo y zonas limpias y sucias del puesto de trabajo",
+    "uk": "Освітлення, витяжка, чиста й брудна зони на робочому місці"
+  },
+  {
+    "id": "01.4",
+    "ru": "Эргономика мастера и посадка клиента",
+    "en": "Ergonomics for nail technicians and client positioning",
+    "es": "Ergonomía del profesional y postura del cliente",
+    "uk": "Ергономіка роботи майстра й посадка клієнта"
+  },
+  {
+    "id": "02.1",
+    "ru": "Инфекционные риски и терминология обработки",
+    "en": "Infection risks and terminology for instrument processing",
+    "es": "Riesgos de infección y terminología del procesamiento del instrumental",
+    "uk": "Ризики інфікування й терміни, пов’язані з обробкою інструментів"
+  },
+  {
+    "id": "02.2",
+    "ru": "Гигиена рук и подготовка клиента",
+    "en": "Hand hygiene and client preparation",
+    "es": "Higiene de manos y preparación del cliente",
+    "uk": "Гігієна рук і підготовка клієнта"
+  },
+  {
+    "id": "02.3",
+    "ru": "Одноразовые и многоразовые предметы: очистка и дезинфекция",
+    "en": "Single-use and reusable items, cleaning and disinfection",
+    "es": "Artículos desechables y reutilizables, limpieza y desinfección",
+    "uk": "Одноразові й багаторазові вироби, очищення та дезінфекція"
+  },
+  {
+    "id": "02.4",
+    "ru": "Стерилизация, упаковка, контроль цикла и хранение",
+    "en": "Sterilization, packaging, cycle monitoring and storage",
+    "es": "Esterilización, empaquetado, control del ciclo y almacenamiento",
+    "uk": "Стерилізація, пакування, контроль циклу та зберігання"
+  },
+  {
+    "id": "02.5",
+    "ru": "Порез, кровь и аварийная остановка процедуры",
+    "en": "Cuts, bleeding and stopping a service in an emergency",
+    "es": "Cortes, sangrado e interrupción del servicio en una emergencia",
+    "uk": "Порізи, кров і негайне припинення процедури"
+  },
+  {
+    "id": "03.1",
+    "ru": "Строение ногтевого аппарата и зоны роста",
+    "en": "Nail anatomy and growth areas",
+    "es": "Anatomía del aparato ungueal y zonas de crecimiento",
+    "uk": "Будова нігтьового апарату та зони росту"
+  },
+  {
+    "id": "03.2",
+    "ru": "Кожа и околоногтевые ткани",
+    "en": "Skin and tissues around the nail",
+    "es": "Piel y tejidos que rodean la uña",
+    "uk": "Шкіра й навколонігтьові тканини"
+  },
+  {
+    "id": "03.3",
+    "ru": "Кутикула, птеригий, синусы и безопасные границы",
+    "en": "The cuticle, pterygium, nail sinuses and safe working limits",
+    "es": "Cutícula, pterigio, senos ungueales y límites de trabajo seguro",
+    "uk": "Кутикула, птеригій, синуси та межі безпечної роботи"
+  },
+  {
+    "id": "03.4",
+    "ru": "Наблюдаемые изменения, противопоказания и красные флаги",
+    "en": "Visible changes, contraindications and warning signs",
+    "es": "Cambios visibles, contraindicaciones y señales de alerta",
+    "uk": "Видимі зміни, протипоказання й тривожні ознаки"
+  },
+  {
+    "id": "03.5",
+    "ru": "Осмотр, согласие и решение о допуске к процедуре",
+    "en": "Examination, consent and deciding whether to proceed",
+    "es": "Revisión, consentimiento y decisión sobre si realizar el servicio",
+    "uk": "Огляд, згода й рішення про допуск до процедури"
+  },
+  {
+    "id": "04.1",
+    "ru": "Стартовый комплект и назначение расходных материалов",
+    "en": "The starter kit and what each supply is for",
+    "es": "Kit inicial y función de los materiales de consumo",
+    "uk": "Стартовий набір і призначення витратних матеріалів"
+  },
+  {
+    "id": "04.2",
+    "ru": "Ножницы и накожницы: подбор, хранение и обслуживание",
+    "en": "Choosing, storing and maintaining cuticle scissors and nippers",
+    "es": "Selección, almacenamiento y mantenimiento de tijeras y alicates para cutículas",
+    "uk": "Як вибирати й зберігати ножиці та кусачки для кутикули й доглядати за ними"
+  },
+  {
+    "id": "04.3",
+    "ru": "Пушеры и апельсиновые палочки: выбор и рабочие стороны",
+    "en": "Cuticle pushers and orangewood sticks, their working ends and how to choose them",
+    "es": "Cómo elegir empujadores de cutícula y palitos de naranjo e identificar sus extremos de trabajo",
+    "uk": "Пушери й апельсинові палички, їх вибір і робочі кінці"
+  },
+  {
+    "id": "04.4",
+    "ru": "Пилки, бафы и абразивность",
+    "en": "Nail files, buffers and grit levels",
+    "es": "Limas, pulidores y grados de abrasividad",
+    "uk": "Пилки, бафи й абразивність"
+  },
+  {
+    "id": "04.5",
+    "ru": "Фрезер и фрезы: устройство, рабочие зоны и контроль тепла",
+    "en": "E-files and bits, their parts, working surfaces and heat control",
+    "es": "Torno y fresas, sus componentes, zonas de trabajo y control del calor",
+    "uk": "Будова фрезера та фрез, робочі зони й контроль нагрівання"
+  },
+  {
+    "id": "04.6",
+    "ru": "Базовая химия и совместимость материалов",
+    "en": "Basic chemistry and material compatibility",
+    "es": "Química básica y compatibilidad de materiales",
+    "uk": "Основи хімії й сумісність матеріалів"
+  },
+  {
+    "id": "05.1",
+    "ru": "Опора, стабилизация и контроль движения",
+    "en": "Hand support, stabilization and movement control",
+    "es": "Apoyo, estabilización y control del movimiento",
+    "uk": "Опора, стабілізація та контроль рухів"
+  },
+  {
+    "id": "05.2",
+    "ru": "Базовые движения пилкой на типсах",
+    "en": "Basic filing strokes on nail tips",
+    "es": "Movimientos básicos de limado en tips",
+    "uk": "Базові рухи пилкою на типсах"
+  },
+  {
+    "id": "05.3",
+    "ru": "Движения пушером и режущим инструментом на тренажёре",
+    "en": "Practicing with a cuticle pusher and cutting tools on a trainer",
+    "es": "Práctica de movimientos con empujador y herramientas de corte en un simulador",
+    "uk": "Рухи пушером і різальним інструментом на тренажері"
+  },
+  {
+    "id": "05.4",
+    "ru": "Аппаратные движения на тренажёре и допуск к следующему этапу",
+    "en": "E-file practice on a trainer and clearance to advance",
+    "es": "Práctica con torno en un simulador y autorización para pasar a la siguiente etapa",
+    "uk": "Рухи фрезером на тренажері й допуск до наступного етапу"
+  },
+  {
+    "id": "06.1",
+    "ru": "Консультация, согласие и исходная фиксация",
+    "en": "Consultation, consent and documenting the starting condition",
+    "es": "Consulta, consentimiento y registro del estado inicial",
+    "uk": "Консультація, згода й фіксація початкового стану"
+  },
+  {
+    "id": "06.2",
+    "ru": "Диагностика формы и план безопасной длины",
+    "en": "Assessing nail shape and planning a safe length",
+    "es": "Cómo evaluar la forma de la uña y elegir un largo seguro",
+    "uk": "Оцінювання форми нігтя та планування безпечної довжини"
+  },
+  {
+    "id": "06.3",
+    "ru": "Опил формы: типсы и натуральный ноготь",
+    "en": "Filing nail tips and natural nails into shape",
+    "es": "Limado para dar forma a tips y uñas naturales",
+    "uk": "Надання форми пилкою на типсах і натуральних нігтях"
+  },
+  {
+    "id": "06.4",
+    "ru": "Подготовка натуральной пластины и граница с покрытием",
+    "en": "Where natural nail preparation ends and coating begins",
+    "es": "Dónde termina la preparación de la uña natural y comienza el recubrimiento",
+    "uk": "Де закінчується підготовка натуральної нігтьової пластини й починається покриття"
+  },
+  {
+    "id": "07.1",
+    "ru": "Карта проксимальной складки, кармана и синусов",
+    "en": "Mapping the proximal nail fold, cuticle pocket and nail sinuses",
+    "es": "Mapa del pliegue ungueal proximal, el bolsillo de la cutícula y los senos ungueales",
+    "uk": "Карта проксимальної складки, кишені й синусів"
+  },
+  {
+    "id": "07.2",
+    "ru": "Отодвигание кутикулы пушером",
+    "en": "How to use a pusher to move the cuticle back",
+    "es": "Cómo retraer la cutícula con un empujador",
+    "uk": "Як відсунути кутикулу пушером"
+  },
+  {
+    "id": "07.3",
+    "ru": "Удаление птеригия ручными инструментами",
+    "en": "Removing pterygium with hand tools",
+    "es": "Retiro del pterigio con herramientas manuales",
+    "uk": "Видалення птеригію ручними інструментами"
+  },
+  {
+    "id": "07.4",
+    "ru": "Контроль подготовки кутикулы и коррекция ошибок",
+    "en": "Checking cuticle preparation and correcting mistakes",
+    "es": "Revisión de la preparación de la cutícula y corrección de errores",
+    "uk": "Перевірка підготовки кутикули й виправлення помилок"
+  },
+  {
+    "id": "08.1",
+    "ru": "Классический маникюр: показания, ограничения и алгоритм",
+    "en": "When to use a classic manicure, its limits and the steps involved",
+    "es": "Indicaciones, limitaciones y pasos de la manicura clásica",
+    "uk": "Показання, обмеження та послідовність виконання класичного манікюру"
+  },
+  {
+    "id": "08.2",
+    "ru": "Мацерация и ремувер: когда допустимы",
+    "en": "When soaking and cuticle remover are appropriate",
+    "es": "Cuándo se puede recurrir a la maceración y al removedor de cutículas",
+    "uk": "Коли допустимі мацерація та ремувер"
+  },
+  {
+    "id": "08.3",
+    "ru": "Срез ножницами: хват, линия и остановка",
+    "en": "Trimming with scissors, from grip and cutting line to the stopping point",
+    "es": "Cómo sujetar las tijeras, seguir la línea de corte y saber cuándo parar",
+    "uk": "Зріз ножицями, хват, лінія зрізу й момент зупинки"
+  },
+  {
+    "id": "08.4",
+    "ru": "Накожницы и боковые валики",
+    "en": "Cuticle nippers and lateral nail folds",
+    "es": "Alicates para cutículas y pliegues ungueales laterales",
+    "uk": "Кусачки для кутикули й бічні нігтьові валики"
+  },
+  {
+    "id": "08.5",
+    "ru": "Полная демонстрация классического маникюра",
+    "en": "Full classic manicure demonstration",
+    "es": "Demostración completa de una manicura clásica",
+    "uk": "Повна демонстрація класичного манікюру"
+  },
+  {
+    "id": "08.6",
+    "ru": "Контрольная практика классического маникюра",
+    "en": "Classic manicure skills assessment",
+    "es": "Evaluación práctica de manicura clásica",
+    "uk": "Контрольна практична робота з класичного манікюру"
+  },
+  {
+    "id": "09.1",
+    "ru": "Граница классического, комбинированного и аппаратного методов",
+    "en": "Differences between classic, combination and e-file manicures",
+    "es": "Diferencias entre la manicura clásica, la combinada y la realizada con torno",
+    "uk": "Відмінності між класичним, комбінованим і апаратним манікюром"
+  },
+  {
+    "id": "09.2",
+    "ru": "Выбор фрезы и режима по анатомии и состоянию кожи",
+    "en": "Choosing a bit and e-file settings based on anatomy and skin condition",
+    "es": "Selección de la fresa y los ajustes del torno según la anatomía y el estado de la piel",
+    "uk": "Вибір фрези й режиму роботи з урахуванням анатомії та стану шкіри"
+  },
+  {
+    "id": "09.3",
+    "ru": "Аппаратная обработка птеригия и синусов",
+    "en": "E-file techniques for the pterygium and nail sinuses",
+    "es": "Trabajo con torno en el pterigio y los senos ungueales",
+    "uk": "Апаратна обробка птеригію та синусів"
+  },
+  {
+    "id": "09.4",
+    "ru": "Подъём и срез кутикулы в комбинированной технике",
+    "en": "Lifting and trimming the cuticle in a combination manicure",
+    "es": "Elevación y corte de la cutícula en la manicura combinada",
+    "uk": "Підняття і зріз кутикули в комбінованій техніці"
+  },
+  {
+    "id": "09.5",
+    "ru": "Полная демонстрация комбинированного маникюра",
+    "en": "Full combination manicure demonstration",
+    "es": "Demostración completa de una manicura combinada",
+    "uk": "Повна демонстрація комбінованого манікюру"
+  },
+  {
+    "id": "09.6",
+    "ru": "Контрольная практика комбинированного маникюра",
+    "en": "Combination manicure skills assessment",
+    "es": "Evaluación práctica de manicura combinada",
+    "uk": "Контрольна практична робота з комбінованого манікюру"
+  },
+  {
+    "id": "10.1",
+    "ru": "Финиш натурального маникюра и контроль поверхности",
+    "en": "Finishing a natural manicure and checking the nail surface",
+    "es": "Acabado de la manicura natural y revisión de la superficie de la uña",
+    "uk": "Завершення натурального манікюру й перевірка поверхні нігтя"
+  },
+  {
+    "id": "10.2",
+    "ru": "Подготовка к будущему покрытию: что входит и где остановиться",
+    "en": "What to do before applying a coating and where to stop",
+    "es": "Qué incluye la preparación para un recubrimiento posterior y dónde detenerse",
+    "uk": "Що входить у підготовку до майбутнього покриття й де зупинитися"
+  },
+  {
+    "id": "10.3",
+    "ru": "Домашний уход, рекомендации клиенту и фото результата",
+    "en": "Home care, client recommendations and photos of the finished manicure",
+    "es": "Cuidados en casa, recomendaciones para el cliente y fotos del resultado",
+    "uk": "Домашній догляд, рекомендації клієнту й фото результату"
+  },
+  {
+    "id": "11.1",
+    "ru": "Система самопроверки: состояние → причина → безопасная коррекция",
+    "en": "Self-checks from assessment to cause and safe correction",
+    "es": "Autoevaluación del estado, identificación de la causa y corrección segura",
+    "uk": "Самоперевірка від оцінки стану до визначення причини й безпечної корекції"
+  },
+  {
+    "id": "11.2",
+    "ru": "Ошибки формы и подготовки ногтя",
+    "en": "Nail shaping and preparation mistakes",
+    "es": "Errores al dar forma y preparar la uña",
+    "uk": "Помилки у формуванні та підготовці нігтя"
+  },
+  {
+    "id": "11.3",
+    "ru": "Ошибки пушера и режущего инструмента",
+    "en": "Mistakes when using pushers and cutting tools",
+    "es": "Errores en el uso del empujador y las herramientas de corte",
+    "uk": "Помилки в роботі з пушером і різальним інструментом"
+  },
+  {
+    "id": "11.4",
+    "ru": "Ошибки аппаратной техники",
+    "en": "E-file technique mistakes",
+    "es": "Errores de técnica con el torno",
+    "uk": "Помилки в апаратній техніці"
+  },
+  {
+    "id": "11.5",
+    "ru": "Скорость без потери качества и план коррекции",
+    "en": "Working faster without losing quality and planning corrections",
+    "es": "Cómo ganar rapidez sin perder calidad y planificar correcciones",
+    "uk": "Швидкість без втрати якості та план корекції"
+  },
+  {
+    "id": "12.1",
+    "ru": "Совершеннолетний доброволец: выбор, согласие и изображения",
+    "en": "Choosing an adult volunteer, obtaining consent and handling images",
+    "es": "Selección de una persona voluntaria mayor de edad, consentimiento y uso de imágenes",
+    "uk": "Вибір повнолітнього добровольця, згода й використання зображень"
+  },
+  {
+    "id": "12.2",
+    "ru": "Отработка безопасных движений на тренажёре и типсах",
+    "en": "Practicing safe movements on a trainer and nail tips",
+    "es": "Práctica de movimientos seguros en un simulador y en tips",
+    "uk": "Відпрацювання безпечних рухів на тренажері й типсах"
+  },
+  {
+    "id": "12.3",
+    "ru": "Практика на себе и совершеннолетнем добровольце после допуска",
+    "en": "Practicing on yourself and an adult volunteer once approved",
+    "es": "Práctica en las propias uñas y las de una persona voluntaria mayor de edad tras recibir autorización",
+    "uk": "Практика на собі та повнолітньому добровольці після допуску"
+  },
+  {
+    "id": "12.4",
+    "ru": "Дополнительная практика и необязательное портфолио прогресса",
+    "en": "Additional practice and an optional progress portfolio",
+    "es": "Práctica adicional y portafolio opcional de avances",
+    "uk": "Додаткова практика й необов’язкове портфоліо прогресу"
+  },
+  {
+    "id": "13.1",
+    "ru": "Завершение программы и выбор результата",
+    "en": "Completing the program and choosing your outcome",
+    "es": "Finalización del programa y elección del resultado",
+    "uk": "Завершення програми й вибір результату"
+  },
+  {
+    "id": "13.2",
+    "ru": "Итоговая проверка знаний по безопасности",
+    "en": "Final safety knowledge assessment",
+    "es": "Evaluación final de conocimientos sobre seguridad",
+    "uk": "Підсумкова перевірка знань із безпеки"
+  },
+  {
+    "id": "13.3",
+    "ru": "Итоговая практическая проверка для получения сертификата",
+    "en": "Final practical assessment for certification",
+    "es": "Evaluación práctica final para obtener el certificado",
+    "uk": "Підсумкова практична перевірка для отримання сертифіката"
+  },
+  {
+    "id": "13.4",
+    "ru": "Обратная связь, повторная попытка, сертификат и дальнейший маршрут",
+    "en": "Feedback, a retake, your certificate and next steps",
+    "es": "Retroalimentación, nuevo intento, certificado y próximos pasos",
+    "uk": "Зворотний зв’язок, повторна спроба, сертифікат і подальші кроки"
+  }
+]
