@@ -1,5 +1,6 @@
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { identityFields, readEmail } from "./student-contact.mjs";
+import { progressFields } from "./student-progress.mjs";
 import { visitStats } from "./student-visits.mjs";
 import { isOwner } from "./account-session.mjs";
 import lessons from "../app/courses/lessons.json" with { type: "json" };
@@ -56,6 +57,7 @@ async function rowFor(student, id, secret, owner) {
     lastLoginAt: login,
     lastActiveAt: activity || null,
     saved, savedCount: saved.length, visits,
+    ...progressFields(student),
     learning: {
       level: levels.has(level) ? level : "unknown",
       current: allowed.has(current) && !done.includes(current) ? current : null,

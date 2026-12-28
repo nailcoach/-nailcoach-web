@@ -606,3 +606,6 @@
   .admin-card-head, .admin-card-foot { padding-block: 8px; }
   .admin-card-head h2 { font-size: 20px; }
 }
+.admin-app-progress { grid-column: 1 / -1; }
+.admin-app-progress .admin-data > div:first-child { display: grid; }
+.admin-app-progress .admin-unit { margin: 4px 0 0; }

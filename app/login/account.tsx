@@ -11,12 +11,14 @@ import { copy as courses } from "../courses/copy";
 import { program } from "../courses/program";
 import lessons from "../courses/lessons.json";
 import { copy } from "./copy";
+import ProgressPanel from "./progress-panel";
+import type { StudentProgress } from "./progress-copy";
 
 const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 const guestKey = "nailcoach:guest-bookmarks";
 const openGuest = "nailcoach:guest-open";
 const topics = new Map(lessons.map(item => [item.id, item]));
-type Profile = {
+type Profile = StudentProgress & {
   number: string;
   saved: string[];
   method: "password" | "passkey";
@@ -702,6 +704,10 @@ export default function Account() {
                   ? <CodeForm {...controls} key={"verify-" + user.number} number={user.number} contact={user.email} sent={verificationSent}
                     onVerified={student => signedIn(student)} />
                   : <p className="account-note">{t.mailUnavailable}</p>)}
+                {user && <ProgressPanel key={"progress-" + user.number} user={user} lang={code}
+                  request={request} perform={perform} busy={busy}
+                  update={fields => setUser(current => current?.number !== user.number ? current :
+                    fields ? { ...current, ...fields } : null)} />}
                 <h2>{t.saved}</h2>
                 <p>{course.title} {course.subtitle}</p>
                 {!user && <p className="account-note">{temporary ? t.temporary : t.privateNote}</p>}

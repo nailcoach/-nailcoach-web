@@ -8,6 +8,7 @@ import {
   verifyAuthenticationResponse,
 } from "@simplewebauthn/server";
 import { cookie, current, digest, grantName, isId, isOwner, loadSecret, readCookie, reply, requestBody, session, studentFile } from "./account-session.mjs";
+import { learnerProgressFields, manageApps } from "./student-progress.mjs";
 import { recordVisit } from "./student-visits.mjs";
 import { bindEmail, identityFields, invalidExperience, invalidYears, matchesAddress, readEmail } from "./student-contact.mjs";
 import { consumeCode, prepareCode } from "./account-mail.mjs";
@@ -21,6 +22,7 @@ const ticket = "__Host-nc-ticket";
 const profile = (id, student, email, owner = false) => ({
   ...(owner && { owner: true }),
   ...identityFields(student),
+  ...learnerProgressFields(student),
   ...(email && { email }),
   number: id.slice(0, 8), saved: student.saved,
   method: student.password ? "password" : "passkey", verified: student.verified === true,
@@ -204,6 +206,8 @@ export function createAccountHandler(origin, store, sendMail = null, defer = nul
     if (!entry.value.contact) await bindEmail(entry.value, id, input.email, lookupKey);
     entry.value.sessions = [];
     delete entry.value.adminCheck;
+    delete entry.value.appLink;
+    delete entry.value.appDevices;
     await store.write(path, entry.value, entry.etag);
     return reply({ ok: true }, 200, clearSession());
   }
@@ -312,11 +316,15 @@ export function createAccountHandler(origin, store, sendMail = null, defer = nul
       return body.action === "begin" ? begin("login", new URL(origin).hostname, key)
         : finish(req, body, store, origin, key, lookupKey, sendMail, accountProfile);
     }
-    if (!["logout", "bookmark", "verify", "sendVerification", "delete", "updateName"].includes(body.action)) return reply({ error: "invalid" }, 400);
+    if (!["logout", "bookmark", "verify", "sendVerification", "delete", "updateName", "linkApp", "unlinkApps"].includes(body.action)) return reply({ error: "invalid" }, 400);
     const found = await current(req, store);
     if (!found) return reply({ error: "expired" }, 401, [cookie(session, "", 0)]);
     const { id, value, etag, hash } = found;
     if (body.number !== id.slice(0, 8)) return conflict();
+    if (body.action === "linkApp" || body.action === "unlinkApps") {
+      if (body.action === "linkApp" && overLimit(req, "link", 6)) return reply({ error: "busy" }, 429);
+      return manageApps(store, found, body.action);
+    }
     if (body.action === "updateName") {
       const name = identityFields(body);
       if (!name.firstName) return reply({ error: "invalidName" }, 400);

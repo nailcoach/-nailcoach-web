@@ -3,6 +3,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import test from "node:test";
 import { BlobPreconditionFailedError } from "@vercel/blob";
 import { createAccountHandler } from "../server/student-account.mjs";
+import { createProgressHandler } from "../server/student-progress.mjs";
 import { createAdminHandler } from "../server/admin.mjs";
 import { digest, studentFile } from "../server/account-session.mjs";
 import { emailId } from "../server/student-password.mjs";
@@ -292,7 +293,8 @@ test("only a current owner grant can record lessons, separately from bookmarks a
   assert.deepEqual(await lookup(), row);
   const self = (await f.req(student.session, undefined, f.account)).body.user;
   assert.equal(self.email, other);
-  for (const field of ["learning", "ref", "contact", "owner", "visits"]) assert.ok(!(field in self));
+  assert.deepEqual(self.learning, row.learning);
+  for (const field of ["ref", "contact", "owner", "visits"]) assert.ok(!(field in self));
   f.advance(900000);
   assert.equal((await f.req(full, { ...payload, ref: row.ref })).status, 401);
 });
@@ -345,4 +347,234 @@ test("legacy owner has their configured email before the next login, without rev
   assert.equal(edited.body.user.email, owner);
   assert.equal(edited.body.user.owner, true);
   assert.equal((await f.req(full, list)).body.rows.find(r => r.number === number).firstName, "Anna");
+});
+
+// The native client deliberately has no access to browser cookies or profile data.
+function progressFixture(t) {
+  const f = fixture(t);
+  const handler = createProgressHandler(origin, f.store);
+  async function app(body, token, extra = {}) {
+    const headers = { "Content-Type": "application/json", ...extra };
+    if (token) headers.Authorization = "Bearer " + token;
+    const response = await handler(new Request(origin + "/api/progress", {
+      method: "POST", headers, body: JSON.stringify(body),
+    }));
+    assert.match(response.headers.get("cache-control"), /no-store/);
+    assert.equal(response.headers.has("set-cookie"), false);
+    return { status: response.status, body: await response.json() };
+  }
+  const issue = ({ session, number }) => f.req(session, { action: "linkApp", number }, f.account);
+  const unlink = ({ session, number }) => f.req(session, { action: "unlinkApps", number }, f.account);
+  const pair = code => app({ action: "pair", code });
+  const read = token => app({ action: "read" }, token);
+  const self = async ({ session }) => (await f.req(session, undefined, f.account)).body.user;
+  async function connect(student) {
+    const generated = await issue(student);
+    assert.equal(generated.status, 200);
+    const result = await pair(generated.body.code);
+    assert.equal(result.status, 200);
+    assert.equal(result.body.number, student.number);
+    assert.ok(result.body.token);
+    return result.body.token;
+  }
+  return { ...f, app, issue, unlink, pair, read, self, connect };
+}
+
+const blankProgress = { current: null, step: null, completed: [], updatedAt: null };
+const sync = { action: "sync", baseUpdatedAt: null, current: "00.2", step: 2, completed: ["00.1"] };
+
+function deniedApp(response) {
+  assert.ok(response.status >= 400 && response.status < 500, "expected client error, got " + response.status);
+  assert.equal(response.body.progress, undefined);
+  assert.equal(response.body.token, undefined);
+}
+
+test("only a verified student can issue a one-time code for their own device", async t => {
+  const f = progressFixture(t);
+  const student = await f.confirmed(other);
+  const pending = await f.login();
+  deniedApp(await f.issue(pending));
+  deniedApp(await f.issue({ ...student, session: "" }));
+  deniedApp(await f.issue({ ...student, number: pending.number }));
+  deniedApp(await f.unlink({ ...student, number: pending.number }));
+  deniedApp(await f.app({ action: "read" }, null, { cookie: student.session }));
+
+  const first = await f.issue(student);
+  assert.equal(first.status, 200);
+  assert.equal(first.body.expiresAt, Date.now() + 600_000);
+  f.advance(600_000);
+  deniedApp(await f.pair(first.body.code));
+
+  const { code } = (await f.issue(student)).body;
+  assert.ok(code);
+  assert.ok(!JSON.stringify([...f.rows]).includes(code));
+  const paired = await f.pair(code);
+  assert.equal(paired.status, 200);
+  const { token } = paired.body;
+  assert.ok(token && token !== code);
+  assert.deepEqual(paired.body, { token, number: student.number, progress: blankProgress });
+  deniedApp(await f.pair(code));
+  deniedApp(await f.read(code));
+  deniedApp(await f.read(token + "z"));
+  assert.deepEqual((await f.read(token)).body, { number: student.number, progress: blankProgress });
+  assert.ok(!JSON.stringify([...f.rows]).includes(token));
+  const self = await f.self(student);
+  assert.equal(self.devices, 1);
+  for (const secret of [code, token]) assert.ok(!JSON.stringify(self).includes(secret));
+});
+
+test("sync validates the app course, step and data shape before writing anything", async t => {
+  const f = progressFixture(t);
+  const token = await f.connect(await f.confirmed(other));
+  const write = t.mock.method(f.store, "write");
+  for (const invalid of [
+    { current: "99.9" }, { current: "00.1" }, { current: "00.3" }, { step: 0 },
+    { step: -1 }, { step: 9 }, { step: 1.5 }, { step: 9000 }, { step: "1" }, { current: null, step: 1 },
+    { completed: ["00.1", "00.1"] }, { completed: ["00.3"] }, { completed: ["99.9"] },
+    { completed: null }, { completed: {} }, { baseUpdatedAt: -1 }, { baseUpdatedAt: "yesterday" },
+    { level: "advanced" }, { owner: true }, { email: owner }, { number: "01234567" },
+    { learning: {} }, { visits: [] }, { saved: [] }, { token },
+  ]) {
+    deniedApp(await f.app({ ...sync, ...invalid }, token));
+  }
+  deniedApp(await f.app(sync));
+  deniedApp(await f.app(sync, token, { "Content-Type": "text/plain" }));
+  deniedApp(await f.app({ action: "list" }, token));
+  assert.equal(write.mock.callCount(), 0);
+  assert.deepEqual((await f.read(token)).body.progress, blankProgress);
+});
+
+test("app progress stays separate from instructor edits, bookmarks, visits and other students", async t => {
+  const f = progressFixture(t);
+  const teacher = await f.confirmed();
+  const full = await f.grant(teacher.session);
+  const student = await f.confirmed(other);
+  const lookup = async () => (await f.req(full, { action: "lookup", email: other })).body.row;
+  const token = await f.connect(student);
+  const original = await lookup();
+  f.advance(1000);
+  const sent = await f.app(sync, token);
+  const progress = { current: "00.2", step: 2, completed: ["00.1"], updatedAt: Date.now() };
+  assert.deepEqual(sent, { status: 200, body: { number: student.number, progress } });
+  const active = await lookup();
+  assert.deepEqual(active.progress, progress);
+  assert.deepEqual(active.learning, original.learning);
+  assert.deepEqual(active.visits, original.visits);
+  assert.equal(active.ref, original.ref);
+  assert.deepEqual(active.saved, []);
+  assert.ok(!JSON.stringify(active).includes(token));
+  assert.equal((await f.self(teacher)).progress, undefined);
+  f.advance(1000);
+  const input = { level: "intermediate", current: "02.2", completed: ["00.1", "04.4"] };
+  const edited = await f.req(full, { action: "saveLearning", ref: original.ref, ...input });
+  assert.equal(edited.status, 200);
+  const learning = { ...input, updatedAt: Date.now() };
+  assert.deepEqual(edited.body.row.learning, learning);
+  assert.deepEqual(edited.body.row.progress, progress);
+  const self = await f.self(student);
+  assert.deepEqual(self.progress, progress);
+  assert.deepEqual(self.learning, learning);
+  assert.deepEqual((await f.read(token)).body, { number: student.number, progress });
+  assert.equal((await f.req(student.session, { action: "bookmark", number: student.number, lesson: "04.2", save: true }, f.account)).status, 200);
+  const after = await lookup();
+  assert.deepEqual(after.saved, ["04.2"]);
+  assert.deepEqual(after.progress, progress);
+  assert.deepEqual(after.learning, learning);
+});
+
+test("two devices merge offline completions, never rewinding a newer position or writing retries", async t => {
+  const f = progressFixture(t);
+  const student = await f.confirmed(other);
+  const phone = await f.connect(student);
+  const tablet = await f.connect(student);
+  const first = (await f.app(sync, phone)).body.progress;
+  const second = await f.app({ ...sync, current: "04.2", step: 1, baseUpdatedAt: first.updatedAt }, tablet);
+  assert.equal(second.status, 200);
+  assert.ok(second.body.progress.updatedAt > first.updatedAt);
+  const offline = { ...sync, current: "01.1", completed: ["00.1", "00.2"], baseUpdatedAt: first.updatedAt };
+  const merged = await f.app(offline, phone);
+  assert.equal(merged.status, 200);
+  const { progress } = merged.body;
+  assert.equal(progress.current, "04.2");
+  assert.equal(progress.step, 1);
+  assert.deepEqual(progress.completed, ["00.1", "00.2"]);
+  const spy = t.mock.method(f.store, "write");
+  assert.deepEqual((await f.app(offline, phone)).body, merged.body);
+  // Resuming an already completed lesson on an outdated device must not clear the cloud pointer.
+  assert.deepEqual((await f.app({ ...sync, baseUpdatedAt: progress.updatedAt }, phone)).body, merged.body);
+  assert.deepEqual((await f.read(tablet)).body, merged.body);
+  assert.equal(spy.mock.callCount(), 0);
+  const done = await f.app({ ...sync, current: null, step: null,
+    completed: ["04.2", "04.4", "01.1", "02.2"], baseUpdatedAt: progress.updatedAt }, tablet);
+  assert.equal(done.status, 200);
+  assert.equal(done.body.progress.current, null);
+  assert.equal(done.body.progress.step, null);
+  assert.deepEqual(done.body.progress.completed.sort(), ["00.1", "00.2", "01.1", "02.2", "04.2", "04.4"]);
+});
+
+test("conflicting writes preserve the stored profile and only one device can claim a code", async t => {
+  const f = progressFixture(t);
+  const student = await f.confirmed(other);
+  const { code } = (await f.issue(student)).body;
+  const results = await Promise.all([f.pair(code), f.pair(code)]);
+  const success = results.filter(r => r.status === 200);
+  assert.equal(success.length, 1);
+  deniedApp(results.find(r => r.status !== 200));
+  assert.equal((await f.self(student)).devices, 1);
+  const token = success[0].body.token;
+  const write = f.store.write;
+  f.store.write = async (...args) => {
+    const row = f.rows.get(args[0]);
+    row.etag = randomUUID();
+    row.value.saved = ["04.4"];
+    return write(...args);
+  };
+  assert.equal((await f.app(sync, token)).status, 409);
+  f.store.write = write;
+  assert.deepEqual((await f.read(token)).body.progress, blankProgress);
+  assert.equal((await f.app(sync, token)).status, 200);
+  assert.deepEqual((await f.self(student)).saved, ["04.4"]);
+});
+
+test("device revocation, unlinking and password reset preserve synced lessons but invalidate grants", async t => {
+  const f = progressFixture(t);
+  const student = await f.confirmed(other);
+  const first = await f.connect(student);
+  const second = await f.connect(student);
+  const snapshot = (await f.app(sync, first)).body.progress;
+  assert.ok(snapshot);
+  assert.deepEqual((await f.app({ action: "disconnect" }, first)).body, { ok: true });
+  deniedApp(await f.read(first));
+  assert.deepEqual((await f.read(second)).body.progress, snapshot);
+  const challenge = (await f.issue(student)).body.code;
+  assert.deepEqual((await f.unlink(student)).body, { ok: true });
+  deniedApp(await f.read(second));
+  deniedApp(await f.pair(challenge));
+  const user = await f.self(student);
+  assert.equal(user.devices ?? 0, 0);
+  assert.deepEqual(user.progress, snapshot);
+
+  const third = await f.connect(student);
+  const pending = (await f.issue(student)).body.code;
+  await f.req("", { action: "forgot", email: other }, f.account);
+  const reset = await f.req("", { action: "reset", email: other, code: f.mail.at(-1).code, password: "New ice#12" }, f.account);
+  assert.equal(reset.status, 200);
+  deniedApp(await f.pair(pending));
+  deniedApp(await f.read(third));
+  const result = await f.req("", { action: "password", mode: "login", email: other, password: "New ice#12" }, f.account);
+  assert.deepEqual(result.body.user.progress, snapshot);
+});
+
+test("only the newest five devices are active and expire after 90 days", async t => {
+  const f = progressFixture(t);
+  const student = await f.confirmed(other);
+  const devices = [];
+  for (let i = 0; i < 6; i++) devices.push(await f.connect(student));
+  assert.equal((await f.self(student)).devices, 5);
+  deniedApp(await f.read(devices[0]));
+  f.advance(90 * 86400_000 - 1);
+  assert.equal((await f.read(devices[1])).status, 200);
+  f.advance(1);
+  deniedApp(await f.read(devices[1]));
+  deniedApp(await f.app(sync, devices[5]));
 });

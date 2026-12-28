@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { SiteLanguageCode } from "../site-language";
 import { program } from "../courses/program";
 import { copy as courseCopy } from "../courses/copy";
+import { completedLessons, progressCopy, type AppProgress } from "../login/progress-copy";
 import type { Labels } from "./copy";
 
 const levels = ["unknown", "beginner", "intermediate", "advanced"] as const;
@@ -26,6 +27,7 @@ export type Row = {
   lastActiveAt: number | null;
   savedCount: number;
   saved: string[];
+  progress?: AppProgress;
   learning: Progress & { updatedAt: number | null };
 };
 type Locale = { lang: SiteLanguageCode; t: Labels };
@@ -63,7 +65,7 @@ function Verification({ row, t }: { row: Row; t: Labels }) {
   return <span className={"admin-badge admin-" + state}>{t[state]}</span>;
 }
 
-function stage(record: Progress, t: Labels) {
+function stage(record: Pick<Progress, "current" | "completed">, t: Labels) {
   return record.completed.length === total ? t.finished
     : record.current || record.completed.length ? t.started : t.noRecords;
 }
@@ -78,7 +80,12 @@ export function Profiles({ rows, lang, t, open, disabled }: Locale & {
     <ul className="admin-profiles" aria-label={t.students}>
       {rows.map(row => {
         const name = fullName(row);
-        const count = row.learning.completed.length;
+        const combined = {
+          ...row.learning,
+          completed: completedLessons(row),
+          current: row.progress?.current ?? row.learning.current,
+        };
+        const count = combined.completed.length;
         return <li className="admin-row" key={row.ref}>
           <button type="button" className="admin-grid admin-open" aria-haspopup="dialog" disabled={disabled}
             onClick={() => open(row)}>
@@ -98,7 +105,7 @@ export function Profiles({ rows, lang, t, open, disabled }: Locale & {
             </span>
             <span className="admin-summary">
               <span className="admin-field-label">{t.progress}</span>
-              <span>{stage(row.learning, t)}</span>
+              <span>{stage(combined, t)}</span>
               <span className="admin-meter">
                 <progress value={count} max={total} aria-label={t.completed}/>
                 <span>{count} / {total}</span>
@@ -118,7 +125,7 @@ function LessonList({ ids, lang }: { ids: string[]; lang: SiteLanguageCode }) {
   return <ul className="admin-lessons">{ids.map(id => <li key={id}>{lessonLabel(id, lang)}</li>)}</ul>;
 }
 
-function ProgressBar({ data, t }: { data: Progress; t: Labels }) {
+function ProgressBar({ data, t }: { data: Pick<Progress, "current" | "completed">; t: Labels }) {
   const count = data.completed.length;
   return <div className="admin-progress">
     <div aria-live="polite"><strong>{stage(data, t)}</strong><span>{count} / {total}</span></div>
@@ -175,7 +182,8 @@ function VisitStats({ visits, lang, t }: Locale & { visits: Row["visits"] }) {
 
 function StudentOverview({ row, lang, t, edit }: Locale & { row: Row; edit: () => void }) {
   const date = dateFormatter(lang);
-  const { learning } = row;
+  const { learning, progress } = row;
+  const labels = progressCopy[lang];
   const unit = program.find(unit => unit.lessons.some(lesson => lesson.id === learning.current));
   const legacyEmail = !row.email && (row.method === "password" || row.verified);
   const course = courseCopy[lang];
@@ -200,7 +208,7 @@ function StudentOverview({ row, lang, t, edit }: Locale & { row: Row; edit: () =
     </section>
     <section className="admin-course">
       <div className="admin-course-heading">
-        <span>{t.progress}</span>
+        <span>{labels.manual}</span>
         <h3>{course.title} {course.subtitle}</h3>
       </div>
       <ProgressBar data={learning} t={t}/>
@@ -219,6 +227,23 @@ function StudentOverview({ row, lang, t, edit }: Locale & { row: Row; edit: () =
       <button type="button" onClick={edit} className="admin-button admin-edit">{t.edit}</button>
       <p className="admin-help">{t.manual}</p>
       <p className="admin-help">{t.separate}</p>
+    </section>
+    <section className="admin-course admin-app-progress">
+      <h3>{labels.app}</h3>
+      {progress && (progress.current || progress.completed.length > 0 || progress.updatedAt) ? <>
+        <ProgressBar data={progress} t={t}/>
+        <dl className="admin-data">
+          <div><dt>{labels.current}</dt><dd>
+            {progress.current ? lessonLabel(progress.current, lang) : t.notSet}
+            {progress.current && progress.step != null && <span className="admin-unit">{labels.step} {progress.step}</span>}
+          </dd></div>
+          <div><dt>{labels.updated}</dt><dd>{date(progress.updatedAt)}</dd></div>
+        </dl>
+        {progress.completed.length > 0 && <details className="admin-fold">
+          <summary>{t.completed} · {progress.completed.length}</summary>
+          <LessonList ids={progress.completed} lang={lang}/>
+        </details>}
+      </> : <p className="admin-help">{labels.empty}</p>}
     </section>
     <VisitStats visits={row.visits} lang={lang} t={t}/>
   </div>;

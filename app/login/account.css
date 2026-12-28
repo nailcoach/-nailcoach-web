@@ -355,3 +355,38 @@
 .account-danger p { font-size: 14px; }
 .account-danger .account-delete-confirm { margin: 18px 0 6px; background: #922e37; color: white; }
 .account-danger .account-delete-confirm:not(:disabled):hover { background: #74232a; }
+.account-progress {
+  border-block: 1px solid var(--line);
+  padding-block: 20px 12px;
+  margin-block: 20px 24px;
+  overflow-wrap: anywhere;
+}
+.account-progress-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; }
+.account-progress h2 { font-size: clamp(26px, 2.4vw, 36px); margin: 0; }
+.account-progress h3 { font: 600 15px/1.5 var(--sans); color: var(--wine); margin-top: 14px; }
+.account-progress p, .account-progress li { font-size: 14px; margin-top: 4px; line-height: 1.5; }
+.account-progress ul { list-style: none; padding: 0; }
+.account-progress .account-progress-count { margin-block: 8px 4px; }
+.account-progress strong { color: var(--wine); white-space: nowrap; }
+.account-progress progress { width: 100%; display: block; height: 10px; accent-color: var(--wine); }
+.account-progress summary { padding: 10px 0; }
+.account-progress .account-refresh { padding-inline: 0; }
+.account-link-app { border-top: 1px solid var(--line); margin-top: 12px; }
+.account-link-app > summary { padding-block: 14px; }
+.account-link-app button { display: block; width: 100%; margin-top: 12px; }
+.account-link-app :is(.account-copy-code, .account-generate-code) { color: white; background: var(--wine); }
+.account-link-app .account-unlink { border: 1px solid var(--line); }
+.account-pair-code {
+  display: block;
+  width: 100%;
+  resize: vertical;
+  min-height: 92px;
+  font: 16px/1.45 monospace;
+  overflow-wrap: anywhere;
+  padding: 10px;
+  border: 1px solid #b39d94;
+  border-radius: 12px;
+  background: #fffdf9;
+  color: #3a2d2b;
+  margin-top: 10px;
+}
