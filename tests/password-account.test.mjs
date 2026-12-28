@@ -8,8 +8,9 @@ const origin = "https://academy.example";
 const url = origin + "/api/account";
 const email = "student+one@example.com";
 const password = "  Café sous les étoiles 🌙  ";
-const register = { action: "password", mode: "register", email, password };
-const login = { ...register, mode: "login" };
+const name = { firstName: "Léa", lastName: "Ríos" };
+const register = { action: "password", mode: "register", email, password, ...name };
+const login = { action: "password", mode: "login", email, password };
 
 function memoryStore() {
   const rows = new Map();
@@ -43,7 +44,7 @@ async function signedIn(response, saved = []) {
   const body = await response.json();
   const number = body.user.number;
   assert.match(number, /^[a-zA-Z0-9_-]{8}$/);
-  assert.deepEqual(body, { user: { number, saved, method: "password", verified: false } });
+  assert.deepEqual(body, { user: { number, saved, method: "password", verified: false, ...name } });
   return { cookie: session.split(";")[0], number };
 }
 
@@ -109,7 +110,7 @@ test("a password profile keeps bookmarks after logout without exposing credentia
 
   const save = { action: "bookmark", number, save: true, lesson: "00.2" };
   const result = await api(post(save, cookie));
-  assert.deepEqual(await result.json(), { user: { number, saved: ["00.2"], method: "password", verified: false } });
+  assert.deepEqual(await result.json(), { user: { number, saved: ["00.2"], method: "password", verified: false, ...name } });
   assert.equal((await api(post({ action: "logout", number }, cookie))).status, 200);
   await rejected(await api(post(save, cookie)), 401, "expired");
 
@@ -131,7 +132,7 @@ test("duplicate registration cannot replace credentials or mix two students' dat
   await rejected(await api(post(save, second.cookie)), 409, "changed");
   assert.equal((await api(post(save, first.cookie))).status, 200);
   const state = await api(new Request(url, { headers: { cookie: second.cookie } }));
-  assert.deepEqual(await state.json(), { enabled: true, user: { number: second.number, saved: [], method: "password", verified: false } });
+  assert.deepEqual(await state.json(), { enabled: true, user: { number: second.number, saved: [], method: "password", verified: false, ...name } });
   assert.equal((await signedIn(await api(post(login)), ["00.1"])).number, first.number);
 });
 
@@ -167,4 +168,55 @@ test("simultaneous signups for one address can only create one profile", async (
   assert.deepEqual(responses.map(item => item.status).sort(), [200, 409]);
   const winner = await signedIn(responses.find(item => item.ok));
   assert.equal((await signedIn(await second(post(login)))).number, winner.number);
+});
+
+test("email registration requires two valid name fields before storing anything", async () => {
+  const store = memoryStore();
+  const api = createAccountHandler(origin, store);
+  for (const change of [
+    { firstName: undefined }, { lastName: null }, { firstName: {} }, { lastName: "  " },
+    { firstName: "123" }, { firstName: "-. ’" }, { firstName: "<img>" }, { lastName: "A\nB" },
+    { lastName: "X".repeat(81) }, { firstName: "A\u202EB" },
+  ]) {
+    await rejected(await api(post({ ...register, ...change })), 400, "invalidName");
+  }
+  assert.equal(store.rows.size, 0);
+});
+
+test("multilingual names persist across login and cannot set privileges or overwrite on sign-in", async () => {
+  const store = memoryStore();
+  const api = createAccountHandler(origin, store);
+  const response = await api(post({ ...register, firstName: "  Mari\u0301a  Jose\u0301  ",
+    lastName: "O’Neill-Іванова", owner: true, verified: true }));
+  const { user } = await response.json();
+  assert.deepEqual(user, { number: user.number, firstName: "María José", lastName: "O’Neill-Іванова",
+    method: "password", verified: false, saved: [] });
+  const again = await api(post({ ...login, firstName: "New", lastName: "Name" }));
+  assert.deepEqual((await again.json()).user, user);
+});
+
+test("a legacy account may add its name without disturbing verification, bookmarks or sessions", async () => {
+  const store = memoryStore();
+  const api = createAccountHandler(origin, store);
+  const { cookie, number } = await signedIn(await api(post(register)));
+  const [path, record] = [...store.rows].find(([key]) => key.startsWith("students/"));
+  const data = record.value;
+  delete data.firstName;
+  delete data.lastName;
+  delete data.registeredAt;
+  data.saved = ["00.2"];
+  data.verified = true;
+  const before = structuredClone(data);
+  const edit = { action: "updateName", firstName: "李", lastName: "王", number, owner: true, verified: false, saved: [] };
+  await rejected(await api(post(edit)), 401, "expired");
+  await rejected(await api(post(edit, cookie, "https://other.example")), 403, "denied");
+  await rejected(await api(post({ ...edit, number: "wrong" }, cookie)), 409, "changed");
+  await rejected(await api(post({ ...edit, lastName: "" }, cookie)), 400, "invalidName");
+  assert.deepEqual(store.rows.get(path).value, before);
+  const result = await api(post(edit, cookie));
+  const user = (await result.json()).user;
+  assert.deepEqual(user, { firstName: "李", lastName: "王", number, method: "password", verified: true, saved: ["00.2"] });
+  const after = store.rows.get(path).value;
+  assert.deepEqual(after, { ...before, firstName: "李", lastName: "王", lastActiveAt: after.lastActiveAt });
+  assert.deepEqual((await (await api(new Request(url, { headers: { cookie } }))).json()).user, user);
 });

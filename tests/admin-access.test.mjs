@@ -50,7 +50,8 @@ function fixture(t) {
       token: cookies.find(c => /^__Host-nc-(admin|session)=[^;]/.test(c))?.split(";")[0] };
   }
   async function login(email = owner, register = true) {
-    const result = await req("", { action: "password", mode: register ? "register" : "login", email, password }, account);
+    const fields = register ? { firstName: "Nadia", lastName: "O’Reilly" } : {};
+    const result = await req("", { action: "password", mode: register ? "register" : "login", email, password, ...fields }, account);
     assert.equal(result.status, 200);
     assert.ok(result.token);
     return { session: result.token, number: result.body.user.number };
@@ -130,10 +131,13 @@ test("owner sees limited metadata and accurate results for legacy accounts", asy
   const key = f.rows.get("configuration/v1/password-lookup.json").value.secret;
   const id = emailId(other, key);
   const entry = f.rows.get(studentFile(id));
+  delete entry.value.firstName;
+  delete entry.value.lastName;
   delete entry.value.registeredAt;
   delete entry.value.lastActiveAt;
   const result = await f.req(full, list);
   assert.equal(result.body.total, 2);
+  assert.equal(result.body.rows.find(r => r.number !== student.number).lastName, "O’Reilly");
   const row = result.body.rows.find(r => r.number === student.number);
   assert.deepEqual(row, { method: "password", number: student.number, savedCount: 0,
     verified: true, registeredAt: null, lastActiveAt: Date.now() });

@@ -61,6 +61,25 @@ test("exact email lookup works without enumerating, exposing credentials or muta
   assert.deepEqual(await f.lookup(email), { row: null });
 });
 
+test("only valid email profile names appear in the private directory and exact search", async () => {
+  const f = fixture();
+  const name = { firstName: "Марія-Луїза", lastName: "O’Neil García" };
+  const plain = { number: addressId.slice(0, 8), method: "password", verified: true,
+    registeredAt, lastActiveAt, savedCount: 2 };
+  f.add(addressId, { ...passwordProfile, ...name, email, note: "private" });
+  assert.deepEqual((await f.list()).rows, [{ ...plain, ...name }]);
+  assert.deepEqual(await f.lookup(email), { row: { ...plain, ...name } });
+  for (const invalid of [{ firstName: "Only" }, { ...name, firstName: { secret: true } },
+    { ...name, lastName: "<b>untrusted</b>" }]) {
+    f.add(addressId, { ...passwordProfile, ...invalid });
+    assert.deepEqual((await f.list()).rows, [plain]);
+    assert.deepEqual(await f.lookup(email), { row: plain });
+  }
+  f.add(addressId, { key: "credential", ...name });
+  const [row] = (await f.list()).rows;
+  assert.ok(!("firstName" in row || "lastName" in row));
+});
+
 test("legacy profiles use actual session issue time and never use upload time for registration", async () => {
   const f = fixture();
   const id = "a".repeat(43);

@@ -149,6 +149,12 @@
   color: #3a2d2b;
   background: #fffdf9;
 }
+.account-names {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 136px), 1fr));
+  gap: 0 14px;
+}
+.account-names > div, .account-names input { min-width: 0; }
 .account-secret { position: relative; }
 .account-secret input { padding-right: 50px; }
 .account-secret .account-reveal {
@@ -218,6 +224,13 @@
   font-weight: 600;
 }
 .account-admin span { font-size: 19px; }
+.account-dashboard .account-fullname {
+  margin: 0 0 16px;
+  color: #3a2d2b;
+  font-size: 18px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
 .account-dashboard form { margin-top: 26px; }
 .account-dashboard label { font-size: 14px; font-weight: 600; }
 .account-choice {
@@ -301,6 +314,17 @@
 }
 .account-card .account-verified { margin-top: 12px; }
 .account-card .account-success { margin: 0 0 16px; }
+.account-name-editor { margin-top: 12px; }
+.account-name-editor .account-name-edit { width: 100%; border: 1px solid #ad7890; }
+.account-name-editor .account-name-edit:not(:disabled):hover { background: #efdfd8; }
+.account-name-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-top: 16px;
+}
+.account-name-actions button { flex: 1 0 auto; }
+.account-card .account-name-actions .account-primary { margin-top: 0; }
 .account-danger { margin-top: 16px; }
 .account-danger .account-delete { border: 1px solid #c4908e; color: #89232a; }
 .account-danger .account-delete:hover { background: #f8dfd9; }

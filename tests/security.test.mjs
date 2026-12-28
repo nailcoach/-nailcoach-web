@@ -11,6 +11,7 @@ const email = "learner@example.com";
 const other = "another@example.com";
 const password = "Silver morning #42";
 const replacement = "Coral dusk #53";
+const name = { firstName: "Léa", lastName: "Ríos" };
 const login = { action: "password", mode: "login", email, password };
 const forgot = { action: "forgot", email, lang: "uk" };
 const reset = { action: "reset", email, password: replacement };
@@ -45,7 +46,7 @@ function fixture(t, delivery) {
   }
   const get = async cookie => (await handler(new Request(url, { headers: { cookie } }))).json();
   async function register(address = email) {
-    const result = await post({ ...login, email: address, mode: "register", lang: "ru" });
+    const result = await post({ ...login, ...name, email: address, mode: "register", lang: "ru" });
     assert.equal(result.status, 200);
     assert.ok(result.cookie);
     assert.equal(result.body.user.method, "password");
@@ -152,7 +153,7 @@ test("recovery hides account status, preserves bookmarks and ends all sessions o
   clientError(await f.post({ ...reset, code }), "invalidCode");
   clientError(await f.post(login), "credentials");
   const fresh = await f.post({ ...login, password: replacement });
-  assert.deepEqual(fresh.body.user, { method: "password", verified: true, saved: ["00.2"], number });
+  assert.deepEqual(fresh.body.user, { method: "password", verified: true, saved: ["00.2"], number, ...name });
 });
 
 test("expired reset code cannot change credentials", async t => {

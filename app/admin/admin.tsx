@@ -11,6 +11,8 @@ type Gate = { state: "locked" | "challenge" | "checking" | "unavailable" | "logo
   | { state: "ready"; expiresAt: number };
 type Row = {
   number: string;
+  firstName?: string;
+  lastName?: string;
   method: "password" | "passkey";
   verified: boolean;
   registeredAt: number | null;
@@ -127,21 +129,36 @@ function Challenge({ lang, t, lock, open }: Shared & { open: (gate: Gate) => voi
   </>;
 }
 
+function fullName(row: Row) {
+  return row.firstName && row.lastName ? `${row.firstName} ${row.lastName}` : "";
+}
+
+function searchText(value: string) {
+  return value.normalize("NFC").trim().toLowerCase().replace(/[’ʼ]/g, "'").replace(/\s+/g, " ");
+}
+
 function Profiles({ rows, lang, t }: { rows: Row[]; lang: SiteLanguageCode; t: Labels }) {
   const day = new Intl.DateTimeFormat(lang, { day: "2-digit", month: "short", year: "numeric" });
   const clock = new Intl.DateTimeFormat(lang, { hour: "2-digit", minute: "2-digit" });
   const date = (value: number | null) => value === null ? "—" :
     <time dateTime={new Date(value).toISOString()}>{day.format(value)}<span>{clock.format(value)}</span></time>;
-  const headers = [t.profile, t.method, t.verification, t.registered, t.activity, t.saved];
+  const headers = [t.identity, t.method, t.verification, t.registered, t.activity, t.saved];
   return <>
     <div className="admin-grid admin-labels" aria-hidden="true">{headers.map((header) => <span key={header}>{header}</span>)}</div>
     <ul className="admin-profiles" aria-label={t.students}>
       {rows.map((row) => {
+        const name = fullName(row);
         const passkey = row.method === "passkey";
         const state = passkey ? "noEmail" : row.verified ? "verified" : "unverified";
         return <li key={row.number} className="admin-row">
           <dl className="admin-grid">
-            <div><dt>{t.profile}</dt><dd>{row.number}</dd></div>
+            <div className={name ? "admin-identity admin-named" : "admin-identity"}>
+              <dt>{name ? t.name : t.profile}</dt>
+              <dd>
+                {name && <bdi className="admin-name">{name}</bdi>}
+                <span>{name && <span className="admin-id-label">{t.profile} </span>}{row.number}</span>
+              </dd>
+            </div>
             <div><dt>{t.method}</dt><dd>{passkey ? t.key : t.password}</dd></div>
             <div><dt>{t.verification}</dt><dd><span className={`admin-badge admin-${state}`}>{t[state]}</span></dd></div>
             <div><dt>{t.registered}</dt><dd>{date(row.registeredAt)}</dd></div>
@@ -213,9 +230,10 @@ function Directory({ lang, t, lock, logout }: Shared & { logout: () => void }) {
     setError(null);
     if (!list) run("list");
   };
-  const term = filter.trim().toLowerCase();
+  const term = searchText(filter);
   const visible = result === undefined
-    ? (list?.rows ?? []).filter((row) => row.number.toLowerCase().includes(term))
+    ? (list?.rows ?? []).filter((row) => row.number.toLowerCase().includes(term) ||
+        searchText(fullName(row)).includes(term))
     : result ? [result] : [];
   const searching = busy === "lookup" || result !== undefined;
   const stale = !!list && error === "changed";
@@ -247,7 +265,7 @@ function Directory({ lang, t, lock, logout }: Shared & { logout: () => void }) {
         {searching || email ? <button className="admin-button admin-clear" onClick={clear} disabled={!!busy}>{t.clear}</button> :
           <div>
             <label htmlFor="admin-number">{t.filter}</label>
-            <input id="admin-number" type="search" autoComplete="off" maxLength={64} value={filter}
+            <input id="admin-number" type="search" autoComplete="off" spellCheck="false" maxLength={340} value={filter}
               onChange={(event) => setFilter(event.target.value)} />
           </div>}
       </div>

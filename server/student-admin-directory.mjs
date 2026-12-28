@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { studentName } from "./student-name.mjs";
 import { emailId, normalizeEmail } from "./student-password.mjs";
 
 const prefix = "students/v1/";
@@ -25,6 +26,7 @@ async function readRow(store, id) {
   // This allowlist also excludes full identifiers, session hashes and challenge data.
   return {
     number: id.slice(0, 8),
+    ...(student.password ? studentName(student) : {}),
     method: student.password ? "password" : "passkey",
     verified: Boolean(student.password) && student.verified === true,
     registeredAt: timestamp(student.registeredAt),

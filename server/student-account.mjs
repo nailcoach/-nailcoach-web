@@ -8,6 +8,7 @@ import {
   verifyAuthenticationResponse,
 } from "@simplewebauthn/server";
 import { cookie, current, digest, grantName, isId, isOwner, loadSecret, readCookie, reply, requestBody, session, studentFile } from "./account-session.mjs";
+import { studentName } from "./student-name.mjs";
 import { consumeCode, prepareCode } from "./account-mail.mjs";
 import { checkPassword, emailId, newPassword, normalizeEmail, passwordInput, passwordStudent } from "./student-password.mjs";
 import lessons from "../app/courses/lessons.json" with { type: "json" };
@@ -18,6 +19,7 @@ const sessionTTL = 12 * 60 * 60;
 const ticket = "__Host-nc-ticket";
 const profile = (id, student, owner = false) => ({
   ...(owner && { owner: true }),
+  ...(student.password && studentName(student)),
   number: id.slice(0, 8), saved: student.saved,
   method: student.password ? "password" : "passkey", verified: student.verified === true,
 });
@@ -231,6 +233,8 @@ export function createAccountHandler(origin, store, sendMail = null, defer = nul
       if (!["register", "login"].includes(body.mode)) return denied();
       const input = passwordInput(body);
       if (input.error) return reply({ error: input.error }, input.status);
+      const name = input.register ? studentName(body) : null;
+      if (input.register && !name.firstName) return reply({ error: "invalidName" }, 400);
       if (pendingPasswords >= 4 || overLimit(req, "password", 15) ||
           (input.register && overLimit(req, "registration", 5))) {
         return reply({ error: "busy" }, 429);
@@ -240,6 +244,7 @@ export function createAccountHandler(origin, store, sendMail = null, defer = nul
         lookupKey ??= await loadSecret(store, "configuration/v1/password-lookup.json");
         const result = await passwordStudent(input, lookupKey, store, studentFile);
         if (result.error) return reply({ error: result.error }, result.status);
+        if (input.register) Object.assign(result.student, name);
         let deliver;
         if (input.register && sendMail) {
           await mailKeys();
@@ -263,11 +268,19 @@ export function createAccountHandler(origin, store, sendMail = null, defer = nul
       return body.action === "begin" ? begin(body.mode, new URL(origin).hostname, key)
         : finish(req, body, store, origin, key);
     }
-    if (!["logout", "bookmark", "verify", "sendVerification", "delete"].includes(body.action)) return reply({ error: "invalid" }, 400);
+    if (!["logout", "bookmark", "verify", "sendVerification", "delete", "updateName"].includes(body.action)) return reply({ error: "invalid" }, 400);
     const found = await current(req, store);
     if (!found) return reply({ error: "expired" }, 401, [cookie(session, "", 0)]);
     const { id, value, etag, hash } = found;
     if (body.number !== id.slice(0, 8)) return conflict();
+    if (body.action === "updateName") {
+      if (!value.password) return denied();
+      const name = studentName(body);
+      if (!name.firstName) return reply({ error: "invalidName" }, 400);
+      Object.assign(value, name, { lastActiveAt: Date.now() });
+      await store.write(studentFile(id), value, etag);
+      return reply({ user: await accountProfile(found) });
+    }
     if (body.action === "delete") {
       if (body.confirm !== true) return denied();
       if (value.password) {
