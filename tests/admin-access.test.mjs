@@ -32,7 +32,7 @@ function fixture(t) {
       rows.delete(path);
     },
     async list({ prefix }) {
-      assert.equal(prefix, "students/v1/");
+      assert.match(prefix, /^students\/v1\/(?:[a-zA-Z0-9_-]{8})?$/);
       return { blobs: [...rows.keys()].filter(key => key.startsWith(prefix)).map(pathname => ({ pathname })) };
     },
   };
@@ -85,7 +85,7 @@ test("anonymous, passkey, unverified, and other verified accounts never reach th
   for (const cookie of ["", student.session, unverified.session, "__Host-nc-session=" + id + "." + token]) {
     assert.deepEqual((await f.req(cookie)).body, { state: "locked" });
     assert.ok(!(await f.req(cookie, undefined, f.account)).body.user?.owner);
-    for (const body of [list, { action: "lookup", email: owner }, send, verify("00000000")]) {
+    for (const body of [list, { action: "saveLearning" }, { action: "lookup", email: owner }, send, verify("00000000")]) {
       const result = await f.req(cookie, { ...body, role: "admin", owner: true, number: unverified.number });
       assert.equal(result.status, 403);
       assert.deepEqual(result.body, { error: "denied" });
@@ -139,7 +139,12 @@ test("owner sees limited metadata and accurate results for legacy accounts", asy
   assert.equal(result.body.total, 2);
   assert.equal(result.body.rows.find(r => r.number !== student.number).lastName, "O’Reilly");
   const row = result.body.rows.find(r => r.number === student.number);
+  assert.equal(result.body.rows.find(r => r.number !== student.number).email, owner);
+  assert.match(row.ref, /^[a-zA-Z0-9_-]{8}\.[a-zA-Z0-9_-]{43}$/);
   assert.deepEqual(row, { method: "password", number: student.number, savedCount: 0,
+    email: other, saved: [], lastLoginAt: Date.now(), ref: row.ref,
+    learning: { level: "unknown", current: null, completed: [], updatedAt: null },
+    visits: { since: Date.now(), lastSeenAt: Date.now(), total: 1, starts: [Date.now()] },
     verified: true, registeredAt: null, lastActiveAt: Date.now() });
   const lookup = email => f.req(full, { action: "lookup", email });
   assert.deepEqual((await lookup(other.toUpperCase())).body, { row });
@@ -147,7 +152,7 @@ test("owner sees limited metadata and accurate results for legacy accounts", asy
   assert.equal((await lookup("broken")).body.error, "invalidEmail");
   assert.equal((await f.req(full, { ...list, cursor: "broken" })).status, 400);
   const serialized = JSON.stringify(result.body);
-  for (const item of [owner, other, id, key, "sessions", "challenge", "hash", "adminCheck"]) {
+  for (const item of [entry.value.contact, entry.value.password.salt, id, key, "sessions", "challenge", "hash", "adminCheck"]) {
     assert.ok(!serialized.includes(item));
   }
   assert.equal((await f.req(student.session + "; " + full.split("; ")[1], list)).status, 403);
@@ -251,4 +256,93 @@ test("a mail failure is reported without exposing the recipient or creating a gr
   assert.deepEqual(result.body, { error: "mailUnavailable" });
   assert.equal(result.cookies.length, 0);
   assert.equal((await f.req(session, list)).status, 401);
+});
+
+test("only a current owner grant can record lessons, separately from bookmarks and learner identity", async t => {
+  const f = fixture(t);
+  const { session } = await f.confirmed();
+  const full = await f.grant(session);
+  const student = await f.confirmed(other);
+  const lookup = async () => (await f.req(full, { action: "lookup", email: other })).body.row;
+  const original = await lookup();
+  const payload = { action: "saveLearning", ref: original.ref, current: "00.2", completed: ["00.1"], level: "intermediate" };
+  assert.equal((await f.req(session, payload)).status, 401);
+  assert.equal((await f.req(student.session, payload)).status, 403);
+  assert.equal((await f.req(student.session, payload, f.account)).status, 400);
+  for (const invalid of [{ ref: "bad" }, { level: "expert" }, { current: "99" }, { current: "00.1" },
+    { completed: ["00.1", "00.1"] }, { completed: ["99"] }, { completed: {} }]) {
+    assert.equal((await f.req(full, { ...payload, ...invalid })).status, 400);
+  }
+  assert.equal((await f.req(full, { ...payload, ref: student.number + "." + "a".repeat(43) })).status, 409);
+  assert.deepEqual(await lookup(), original);
+  f.advance(3000);
+  const bookmark = { action: "bookmark", number: student.number, lesson: "04.4", save: true };
+  assert.equal((await f.req(student.session, bookmark, f.account)).status, 200);
+  const active = await lookup();
+  assert.equal(active.ref, original.ref);
+  f.advance(1000);
+  const result = await f.req(full, { ...payload, owner: true, email: owner, verified: false, visits: {}, firstName: "Fake" });
+  assert.equal(result.status, 200);
+  const { row } = result.body;
+  assert.notEqual(row.ref, original.ref);
+  assert.deepEqual(row, { ...active, ref: row.ref,
+    learning: { current: "00.2", completed: ["00.1"], level: "intermediate", updatedAt: Date.now() } });
+  assert.deepEqual(row.saved, ["04.4"]);
+  assert.equal((await f.req(full, { ...payload, level: "beginner" })).status, 409);
+  assert.deepEqual(await lookup(), row);
+  const self = (await f.req(student.session, undefined, f.account)).body.user;
+  assert.equal(self.email, other);
+  for (const field of ["learning", "ref", "contact", "owner", "visits"]) assert.ok(!(field in self));
+  f.advance(900000);
+  assert.equal((await f.req(full, { ...payload, ref: row.ref })).status, 401);
+});
+
+test("instructor edits stop on a profile collision, grant revoked during lookup, or a concurrent write", async t => {
+  const f = fixture(t);
+  const full = await f.grant((await f.confirmed()).session);
+  const student = await f.confirmed(other);
+  const { row } = (await f.req(full, { action: "lookup", email: other })).body;
+  const payload = { action: "saveLearning", ref: row.ref, current: null, completed: [], level: "beginner" };
+  const path = studentFile(emailId(other, f.rows.get("configuration/v1/password-lookup.json").value.secret));
+  const collision = studentFile(student.number + "z".repeat(35));
+  await f.store.write(collision, { key: "other" });
+  assert.equal((await f.req(full, payload)).status, 409);
+  f.rows.delete(collision);
+  const write = f.store.write;
+  f.store.write = async (...args) => {
+    f.rows.get(path).etag = randomUUID();
+    return write(...args);
+  };
+  assert.equal((await f.req(full, payload)).status, 409);
+  f.store.write = write;
+  const listFiles = f.store.list;
+  f.store.list = async opts => {
+    assert.equal((await f.req(full, { action: "logout" })).status, 200);
+    return listFiles(opts);
+  };
+  assert.equal((await f.req(full, payload)).status, 401);
+  assert.equal(f.rows.get(path).value.learning, undefined);
+});
+
+test("legacy owner has their configured email before the next login, without revealing other unbound addresses", async t => {
+  const f = fixture(t);
+  const { session, number } = await f.confirmed();
+  const full = await f.grant(session);
+  await f.confirmed(other);
+  for (const [path, { value }] of f.rows) {
+    if (!path.startsWith("students/")) continue;
+    delete value.contact;
+    delete value.firstName;
+    delete value.lastName;
+  }
+  const { rows } = (await f.req(full, list)).body;
+  assert.equal(rows.find(r => r.number === number).email, owner);
+  assert.equal(rows.find(r => r.number !== number).email, undefined);
+  assert.equal((await f.req(session, undefined, f.account)).body.user.email, owner);
+  const edit = { action: "updateName", number, firstName: "Anna", lastName: "Lee" };
+  const edited = await f.req(session, edit, f.account);
+  assert.equal(edited.status, 200);
+  assert.equal(edited.body.user.email, owner);
+  assert.equal(edited.body.user.owner, true);
+  assert.equal((await f.req(full, list)).body.rows.find(r => r.number === number).firstName, "Anna");
 });

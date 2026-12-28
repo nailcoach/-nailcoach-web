@@ -1,5 +1,8 @@
-import { createHash } from "node:crypto";
-import { studentName } from "./student-name.mjs";
+import { createHash, createHmac, randomUUID } from "node:crypto";
+import { identityFields, readEmail } from "./student-contact.mjs";
+import { visitStats } from "./student-visits.mjs";
+import { isOwner } from "./account-session.mjs";
+import lessons from "../app/courses/lessons.json" with { type: "json" };
 import { emailId, normalizeEmail } from "./student-password.mjs";
 
 const prefix = "students/v1/";
@@ -20,19 +23,69 @@ function legacyLogin(sessions) {
   return latest;
 }
 
-async function readRow(store, id) {
-  const student = (await store.read(pathFor(id)))?.value;
+const levels = new Set(["unknown", "beginner", "intermediate", "advanced"]);
+const allowed = new Set(lessons.map(lesson => lesson.id));
+const lessonIds = values => Array.isArray(values) ? [...new Set(values.filter(id => allowed.has(id)))] : [];
+
+// Bind the edit to the full record, its credential and the last instructor revision.
+// Normal student activity does not invalidate the instructor's open form.
+function editRef(student, id, secret) {
+  const version = JSON.stringify(["learning-edit-v1", id, student.password?.salt ?? student.key,
+    student.learning?.revision ?? null]);
+  return id.slice(0, 8) + "." + createHmac("sha256", secret).update(version).digest("base64url");
+}
+
+async function rowFor(student, id, secret, owner) {
   if (!student?.password && !student?.key) return null;
-  // This allowlist also excludes full identifiers, session hashes and challenge data.
+  const email = (await readEmail(student, id, secret)) ??
+    (isOwner(id, student, owner, secret) ? owner : null);
+  const saved = lessonIds(student.saved);
+  const { level, current, completed, updatedAt } = student.learning ?? {};
+  const done = lessonIds(completed);
+  const login = timestamp(student.lastLoginAt) ?? legacyLogin(student.sessions);
+  const visits = visitStats(student);
+  const activity = Math.max(timestamp(student.lastActiveAt) ?? 0, login ?? 0, visits.lastSeenAt ?? 0);
+  // This allowlist excludes full identifiers, session hashes and challenge data.
   return {
-    number: id.slice(0, 8),
-    ...(student.password ? studentName(student) : {}),
+    number: id.slice(0, 8), ref: editRef(student, id, secret),
+    ...(student.password || email ? identityFields(student) : {}),
+    ...(email && { email }),
     method: student.password ? "password" : "passkey",
-    verified: Boolean(student.password) && student.verified === true,
+    verified: Boolean(student.password || email) && student.verified === true,
     registeredAt: timestamp(student.registeredAt),
-    lastActiveAt: timestamp(student.lastActiveAt) ?? legacyLogin(student.sessions),
-    savedCount: Array.isArray(student.saved) ? student.saved.length : 0,
+    lastLoginAt: login,
+    lastActiveAt: activity || null,
+    saved, savedCount: saved.length, visits,
+    learning: {
+      level: levels.has(level) ? level : "unknown",
+      current: allowed.has(current) && !done.includes(current) ? current : null,
+      completed: done, updatedAt: timestamp(updatedAt),
+    },
   };
+}
+
+// Only update the teacher's fields. Never create students, or overwrite concurrent changes.
+export async function saveLearning(store, secret, body, stillAuthorized, owner) {
+  const { level, current, completed, ref } = body;
+  const short = typeof ref === "string" && /^([A-Za-z0-9_-]{8})\.[A-Za-z0-9_-]{43}$/.exec(ref)?.[1];
+  if (!short || !levels.has(level) || (current !== null && !allowed.has(current)) ||
+      !Array.isArray(completed) || completed.length > allowed.size ||
+      completed.length !== lessonIds(completed).length || completed.includes(current)) {
+    return { error: "invalid" };
+  }
+  const changed = { error: "changed" };
+  const page = await store.list({ prefix: prefix + short, limit: 2 });
+  if (page.hasMore || page.blobs.length !== 1) return changed;
+  const id = /^students\/v1\/([A-Za-z0-9_-]{43})\.json$/.exec(page.blobs[0]?.pathname)?.[1];
+  if (!id?.startsWith(short)) return changed;
+  const entry = await store.read(pathFor(id), { forUpdate: true });
+  const student = entry?.value;
+  if (!entry?.etag || (!student?.password && !student?.key) ||
+      ref !== editRef(student, id, secret)) return changed;
+  if (!await stillAuthorized()) return { error: "expired" };
+  student.learning = { level, current, completed, updatedAt: Date.now(), revision: randomUUID() };
+  await store.write(pathFor(id), student, entry.etag);
+  return { row: await rowFor(student, id, secret, owner) };
 }
 
 // Enumerate metadata only. Store cursors never cross the API boundary.
@@ -58,12 +111,13 @@ async function listIds(store) {
 }
 
 // Call only after verifying both the current session and the owner's extra code.
-export async function directory(store, lookupKey, body) {
+export async function directory(store, lookupKey, body, owner) {
+  const readRow = async id => rowFor((await store.read(pathFor(id)))?.value, id, lookupKey, owner);
   if (body?.action === "lookup") {
     const email = normalizeEmail(body.email);
     if (!email) return { error: "invalidEmail" };
-    const row = await readRow(store, emailId(email, lookupKey));
-    return { row: row?.method === "password" ? row : null };
+    const row = await readRow(emailId(email, lookupKey));
+    return { row: row?.method === "password" || row?.email === email ? row : null };
   }
   if (body?.action !== "list") return { error: "invalid" };
   let offset = 0;
@@ -85,7 +139,7 @@ export async function directory(store, lookupKey, body) {
   const rows = [];
   for (let i = 0; i < selected.length; i += concurrentReads) {
     const batch = selected.slice(i, i + concurrentReads);
-    const data = await Promise.all(batch.map(id => readRow(store, id)));
+    const data = await Promise.all(batch.map(readRow));
     rows.push(...data.filter(Boolean));
   }
   // A profile may have been deleted between listing and reading.

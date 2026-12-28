@@ -8,7 +8,8 @@ import {
   verifyAuthenticationResponse,
 } from "@simplewebauthn/server";
 import { cookie, current, digest, grantName, isId, isOwner, loadSecret, readCookie, reply, requestBody, session, studentFile } from "./account-session.mjs";
-import { studentName } from "./student-name.mjs";
+import { recordVisit } from "./student-visits.mjs";
+import { bindEmail, identityFields, invalidExperience, invalidYears, matchesAddress, readEmail } from "./student-contact.mjs";
 import { consumeCode, prepareCode } from "./account-mail.mjs";
 import { checkPassword, emailId, newPassword, normalizeEmail, passwordInput, passwordStudent } from "./student-password.mjs";
 import lessons from "../app/courses/lessons.json" with { type: "json" };
@@ -17,9 +18,10 @@ const allowedLessons = new Set(lessons.map(({ id }) => id));
 const challengeTTL = 120;
 const sessionTTL = 12 * 60 * 60;
 const ticket = "__Host-nc-ticket";
-const profile = (id, student, owner = false) => ({
+const profile = (id, student, email, owner = false) => ({
   ...(owner && { owner: true }),
-  ...(student.password && studentName(student)),
+  ...identityFields(student),
+  ...(email && { email }),
   number: id.slice(0, 8), saved: student.saved,
   method: student.password ? "password" : "passkey", verified: student.verified === true,
 });
@@ -28,10 +30,10 @@ const denied = () => reply({ error: "denied" }, 401, [cookie(ticket, "", 0)]);
 const conflict = () => reply({ error: "changed" }, 409);
 const unavailable = () => reply({ enabled: false, error: "unavailable" }, 503);
 
-async function begin(action, rpID, password, removal) {
+async function begin(action, rpID, password, removal, enrollment) {
   const register = action === "register";
-  const handle = randomBytes(32);
-  const userName = "Nail Coach · " + handle.toString("base64url").slice(0, 8);
+  const handle = register ? Buffer.from(enrollment.id, "base64url") : null;
+  const userName = register ? "Nail Coach · " + enrollment.id.slice(0, 8) : "";
   const common = { rpID, timeout: challengeTTL * 1000 };
   const options = register ? await generateRegistrationOptions({
     ...common, rpName: "Nail Coach AI", userID: handle, userName, userDisplayName: userName,
@@ -43,12 +45,12 @@ async function begin(action, rpID, password, removal) {
   });
   const seal = await sealData({
     action, challenge: options.challenge, user: options.user?.id ?? removal?.id,
-    sessionHash: removal?.hash, expires: Date.now() + common.timeout,
+    enrollment, sessionHash: removal?.hash, expires: Date.now() + common.timeout,
   }, { password, ttl: challengeTTL });
   return reply({ options }, 200, [cookie(ticket, seal, challengeTTL)]);
 }
 
-async function finish(req, body, store, origin, password) {
+async function finish(req, body, store, origin, password, lookupKey, sendMail, accountProfile) {
   const state = await unsealData(readCookie(req, ticket), { password, ttl: challengeTTL })
     .catch(() => null);
   const response = body.credential;
@@ -65,13 +67,23 @@ async function finish(req, body, store, origin, password) {
 
   let student;
   let etag;
+  let deliver;
   if (registration) {
+    // Only accept the identity sealed when the user started this exact ceremony.
+    // This also rejects old, anonymous registration tickets across a deployment.
+    const enrollment = state.enrollment;
+    const name = identityFields(enrollment);
+    const email = normalizeEmail(enrollment?.email);
+    if (!name.firstName || enrollment.id !== id || !matchesAddress(email, id, lookupKey)) return denied();
     const result = await verifyRegistrationResponse(verify).catch(() => null);
     if (!result?.verified) return denied();
     const { id: key, publicKey, counter } = result.registrationInfo.credential;
-    if (response.id !== key || Buffer.byteLength(key, "base64url") > 1023 || await store.read(path)) return denied();
+    if (response.id !== key || Buffer.byteLength(key, "base64url") > 1023) return denied();
+    if (await store.read(path)) return reply({ error: "taken" }, 409, [cookie(ticket, "", 0)]);
     student = { key, publicKey: Buffer.from(publicKey).toString("base64url"),
-      counter, saved: [], sessions: [], used: [] };
+      ...name, counter, saved: [], sessions: [], used: [] };
+    await bindEmail(student, id, email, lookupKey);
+    if (sendMail) deliver = prepareCode(student, id, "verify", email, enrollment.lang, password, sendMail);
   } else {
     const entry = await store.read(path, { forUpdate: true });
     if (!entry?.value.key || entry.value.key !== response.id) return denied();
@@ -92,19 +104,21 @@ async function finish(req, body, store, origin, password) {
   if (state.expires <= now || student.used.some(x => x.challenge === state.challenge)) return denied();
   if (student.used.length >= 12) return reply({ error: "busy" }, 429);
   student.used.push({ challenge: state.challenge, expires: state.expires });
-  return startSession(store, { id, student, etag });
+  return startSession(store, { id, student, etag }, deliver, accountProfile);
 }
 
-async function startSession(store, { id, student, etag }, deliver, owner = false) {
+async function startSession(store, { id, student, etag }, deliver, accountProfile) {
   const now = Date.now();
   const token = randomBytes(32).toString("base64url");
   if (!etag) student.registeredAt = now;
+  recordVisit(student, now);
+  student.lastLoginAt = now;
   student.lastActiveAt = now;
   student.sessions = student.sessions.filter(x => x.expires > now).slice(-4);
   student.sessions.push({ hash: digest(token), expires: now + sessionTTL * 1000 });
   await store.write(studentFile(id), student, etag);
   const sent = deliver && await deliver();
-  return reply({ user: profile(id, student, owner), ...(sent && { verificationSent: true }) }, 200, [
+  return reply({ user: await accountProfile({ id, value: student }), ...(sent && { verificationSent: true }) }, 200, [
     cookie(ticket, "", 0), cookie(session, id + "." + token, sessionTTL),
   ]);
 }
@@ -152,11 +166,12 @@ export function createAccountHandler(origin, store, sendMail = null, defer = nul
     return false;
   }
   async function accountProfile({ id, value }) {
-    if (ownerEmail && sendMail && value.password && value.verified === true) {
+    if (value.contact || (ownerEmail && sendMail && value.password && value.verified === true)) {
       lookupKey ??= await loadSecret(store, "configuration/v1/password-lookup.json");
-      return profile(id, value, isOwner(id, value, ownerEmail, lookupKey));
     }
-    return profile(id, value);
+    const owner = Boolean(sendMail && isOwner(id, value, ownerEmail, lookupKey));
+    const email = (await readEmail(value, id, lookupKey)) ?? (owner ? normalizeEmail(ownerEmail) : null);
+    return profile(id, value, email, owner);
   }
 
   async function mailKeys() {
@@ -186,6 +201,7 @@ export function createAccountHandler(origin, store, sendMail = null, defer = nul
     if (!entry?.value.password || entry.value.verified !== true ||
         !await consumeCode(entry, id, "reset", body.code, key, store, path)) return invalidCode();
     entry.value.password = await newPassword(input.password);
+    if (!entry.value.contact) await bindEmail(entry.value, id, input.email, lookupKey);
     entry.value.sessions = [];
     delete entry.value.adminCheck;
     await store.write(path, entry.value, entry.etag);
@@ -209,6 +225,19 @@ export function createAccountHandler(origin, store, sendMail = null, defer = nul
     if (overLimit(req)) return reply({ error: "busy" }, 429);
     const body = await requestBody(req).catch(() => null);
     if (!body) return reply({ error: "invalid" }, 400);
+    if (body.action === "visit") {
+      const found = await current(req, store);
+      if (!found) return reply({ error: "expired" }, 401);
+      if (recordVisit(found.value, Date.now(), true)) {
+        await store.write(studentFile(found.id), found.value, found.etag);
+      }
+      return reply({ ok: true });
+    }
+    if (body.action === "updateName" || (body.mode === "register" &&
+        ["begin", "password"].includes(body.action))) {
+      if (invalidYears(body.years)) return reply({ error: "invalidYears" }, 400);
+      if (invalidExperience(body.experience)) return reply({ error: "invalidExperience" }, 400);
+    }
     if (["forgot", "reset", "verify", "sendVerification"].includes(body.action)) {
       if (!sendMail) return mailUnavailable();
       if (overLimit(req, "email", 12)) return reply({ error: "busy" }, 429);
@@ -233,7 +262,7 @@ export function createAccountHandler(origin, store, sendMail = null, defer = nul
       if (!["register", "login"].includes(body.mode)) return denied();
       const input = passwordInput(body);
       if (input.error) return reply({ error: input.error }, input.status);
-      const name = input.register ? studentName(body) : null;
+      const name = input.register ? identityFields(body) : null;
       if (input.register && !name.firstName) return reply({ error: "invalidName" }, 400);
       if (pendingPasswords >= 4 || overLimit(req, "password", 15) ||
           (input.register && overLimit(req, "registration", 5))) {
@@ -245,13 +274,15 @@ export function createAccountHandler(origin, store, sendMail = null, defer = nul
         const result = await passwordStudent(input, lookupKey, store, studentFile);
         if (result.error) return reply({ error: result.error }, result.status);
         if (input.register) Object.assign(result.student, name);
+        // Existing password users supply their address on a successful sign-in.
+        // Reuse the authenticated address without changing the ID or verification.
+        if (!result.student.contact) await bindEmail(result.student, result.id, input.email, lookupKey);
         let deliver;
         if (input.register && sendMail) {
           await mailKeys();
           deliver = prepareCode(result.student, result.id, "verify", input.email, body.lang, key, sendMail);
         }
-        return await startSession(store, result, deliver,
-          Boolean(sendMail && isOwner(result.id, result.student, ownerEmail, lookupKey)));
+        return await startSession(store, result, deliver, accountProfile);
       } finally {
         pendingPasswords--;
       }
@@ -264,9 +295,22 @@ export function createAccountHandler(origin, store, sendMail = null, defer = nul
     }
     if (body.action === "begin" || body.action === "finish") {
       if (!["register", "login"].includes(body.mode)) return denied();
+      if (body.action === "begin" && body.mode === "register") {
+        const email = normalizeEmail(body.email);
+        const name = identityFields(body);
+        if (!email) return reply({ error: "invalidEmail" }, 400);
+        if (!name.firstName) return reply({ error: "invalidName" }, 400);
+        if (overLimit(req, "registration", 5)) return reply({ error: "busy" }, 429);
+        await mailKeys();
+        const id = emailId(email, lookupKey);
+        if (await store.read(studentFile(id))) return reply({ error: "taken" }, 409);
+        const lang = ["en", "uk", "es", "ru"].includes(body.lang) ? body.lang : "en";
+        return begin("register", new URL(origin).hostname, key, null, { id, email, ...name, lang });
+      }
+      if (body.mode === "register") await mailKeys();
       key ??= await loadSecret(store);
-      return body.action === "begin" ? begin(body.mode, new URL(origin).hostname, key)
-        : finish(req, body, store, origin, key);
+      return body.action === "begin" ? begin("login", new URL(origin).hostname, key)
+        : finish(req, body, store, origin, key, lookupKey, sendMail, accountProfile);
     }
     if (!["logout", "bookmark", "verify", "sendVerification", "delete", "updateName"].includes(body.action)) return reply({ error: "invalid" }, 400);
     const found = await current(req, store);
@@ -274,12 +318,25 @@ export function createAccountHandler(origin, store, sendMail = null, defer = nul
     const { id, value, etag, hash } = found;
     if (body.number !== id.slice(0, 8)) return conflict();
     if (body.action === "updateName") {
-      if (!value.password) return denied();
-      const name = studentName(body);
+      const name = identityFields(body);
       if (!name.firstName) return reply({ error: "invalidName" }, 400);
+      await mailKeys();
+      const stored = await readEmail(value, id, lookupKey);
+      const email = body.email === undefined
+        ? stored ?? (isOwner(id, value, ownerEmail, lookupKey) ? normalizeEmail(ownerEmail) : null)
+        : normalizeEmail(body.email);
+      if (!email) return reply({ error: "invalidEmail" }, 400);
+      if (!matchesAddress(email, id, lookupKey)) return reply({ error: "wrongEmail" }, 400);
+      if (!stored) await bindEmail(value, id, email, lookupKey);
+      if (body.experience === "") delete value.experience;
+      if (body.years === null) delete value.years;
+      recordVisit(value);
       Object.assign(value, name, { lastActiveAt: Date.now() });
+      const deliver = !stored && !value.verified && sendMail &&
+        prepareCode(value, id, "verify", email, body.lang, key, sendMail);
       await store.write(studentFile(id), value, etag);
-      return reply({ user: await accountProfile(found) });
+      const sent = deliver && await deliver();
+      return reply({ user: await accountProfile(found), ...(sent && { verificationSent: true }) });
     }
     if (body.action === "delete") {
       if (body.confirm !== true) return denied();
@@ -299,10 +356,11 @@ export function createAccountHandler(origin, store, sendMail = null, defer = nul
       return reply({ user: null }, 200, clearSession());
     }
     if (body.action === "sendVerification") {
-      if (!value.password || value.verified) return denied();
+      if ((!value.password && !value.key) || value.verified) return denied();
       const email = normalizeEmail(body.email);
       await mailKeys();
-      if (!email || emailId(email, lookupKey) !== id) return reply({ error: "wrongEmail" }, 400);
+      if (!matchesAddress(email, id, lookupKey)) return reply({ error: "wrongEmail" }, 400);
+      if (!value.contact) await bindEmail(value, id, email, lookupKey);
       const deliver = prepareCode(value, id, "verify", email, body.lang, key, sendMail);
       if (!deliver) return reply({ error: "retryLater" }, 429);
       await store.write(studentFile(id), value, etag);
@@ -310,8 +368,9 @@ export function createAccountHandler(origin, store, sendMail = null, defer = nul
     }
     if (body.action === "verify") {
       await mailKeys();
-      if (!value.password || value.verified ||
+      if ((!value.password && !value.key) || value.verified ||
           !await consumeCode(found, id, "verify", body.code, key, store, studentFile(id))) return invalidCode();
+      recordVisit(value);
       value.verified = true;
       value.lastActiveAt = Date.now();
       delete value.mailTimes; // Start a separate cooldown for password recovery.
@@ -331,6 +390,7 @@ export function createAccountHandler(origin, store, sendMail = null, defer = nul
     if (!allowedLessons.has(body.lesson) || typeof body.save !== "boolean") {
       return reply({ error: "invalid" }, 400);
     }
+    recordVisit(value);
     const others = value.saved.filter(lesson => lesson !== body.lesson);
     value.lastActiveAt = Date.now();
     value.saved = body.save ? [body.lesson, ...others] : others;

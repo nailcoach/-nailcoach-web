@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { browserSupportsWebAuthn, startAuthentication, startRegistration } from "@simplewebauthn/browser";
 import SiteHeader, { CourseLink } from "../site-header";
 import { useSiteLanguage } from "../site-language";
+import { accountFetch, setVisitSession } from "../visit-tracker";
 import { copy as courses } from "../courses/copy";
 import { program } from "../courses/program";
 import lessons from "../courses/lessons.json";
@@ -23,16 +24,19 @@ type Profile = {
   owner?: true;
   firstName?: string;
   lastName?: string;
+  email?: string;
+  experience?: "new" | "learning" | "working" | "teaching";
+  years?: number;
 };
 type Mode = "login" | "register";
 type Labels = (typeof copy)[keyof typeof copy];
-const formErrors = ["invalidName", "invalidEmail", "invalidPassword", "missingSymbol", "weakPassword", "mismatch", "taken", "credentials", "busy",
+const formErrors = ["invalidName", "invalidExperience", "invalidYears", "invalidEmail", "invalidPassword", "missingSymbol", "weakPassword", "mismatch", "taken", "credentials", "busy",
   "invalidCode", "mailUnavailable", "wrongEmail", "retryLater", "badPassword"] as const;
 type Message = "cancelled" | "failure" | "expired" | "changed" | (typeof formErrors)[number];
 type Status = "loading" | "pending" | "ready" | "passwordOnly" | "failed";
 
 async function request(body?: object) {
-  const res = await fetch(`${basePath}/api/account`, {
+  const res = await accountFetch(`${basePath}/api/account`, {
     method: body ? "POST" : "GET",
     credentials: "same-origin", cache: "no-store", redirect: "error",
     headers: body ? { "Content-Type": "application/json" } : undefined,
@@ -104,16 +108,61 @@ function NameFields({ t, user }: { t: Labels; user?: Profile }) {
   );
 }
 
-function readName(fields: FormData) {
-  const part = (field: string) => {
-    const value = String(fields.get(field) ?? "").normalize("NFC").trim();
-    if (!/\p{L}/u.test(value) || Array.from(value).length > 80) throw new Error("invalidName");
-    return value;
-  };
-  return { firstName: part("firstName"), lastName: part("lastName") };
+function ContactFields({ t, user }: { t: Labels; user?: Profile }) {
+  return (
+    <>
+      {!user?.email && <>
+        <label htmlFor="account-email">{t.email}</label>
+        <input id="account-email" type="email" name="email" autoComplete="email" inputMode="email"
+          autoCorrect="off" autoCapitalize="none" spellCheck={false} required maxLength={254} />
+      </>}
+      <div className="account-background">
+        <div>
+          <label htmlFor="account-experience">{t.experience}</label>
+          <select name="experience" id="account-experience" defaultValue={user?.experience ?? ""}>
+            <option value="">{t.noExperienceChoice}</option>
+            {Object.entries(t.experienceOptions).map(([value, label]) =>
+              <option key={value} value={value}>{label}</option>)}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="account-years">{t.years}</label>
+          <input id="account-years" type="number" name="years" inputMode="numeric" min={0} max={80} step={1}
+            aria-describedby="account-year-hint" defaultValue={user?.years ?? ""} />
+        </div>
+      </div>
+      <p className="account-note" id="account-year-hint">{t.yearsHint}</p>
+      <p className="account-note">{t.visibility}</p>
+    </>
+  );
 }
 
-function PasswordForm({ t, busy, message, clear, submit, initialMode, mail, recover }: {
+function complete(user: Profile) {
+  return Boolean(user.firstName && user.lastName && user.email);
+}
+
+function readContact(fields: FormData, user?: Profile) {
+  const part = (field: string) => {
+    const value = String(fields.get(field) ?? "").normalize("NFC").trim().replace(/\p{Zs}+/gu, " ");
+    if (!/\p{L}/u.test(value) || Array.from(value).length > 80 ||
+        !/^[\p{L}\p{M}\p{Zs}\p{Pd}'’‘.·・ʼ\u200C\u200D]+$/u.test(value)) throw new Error("invalidName");
+    return value;
+  };
+  const firstName = part("firstName");
+  const lastName = part("lastName");
+  const experience = String(fields.get("experience") ?? "");
+  const value = String(fields.get("years") ?? "").trim();
+  const years = value === "" ? null : Number(value);
+  if (years !== null && (!Number.isInteger(years) || years < 0 || years > 80)) throw new Error("invalidYears");
+  if (user?.email) return { firstName, lastName, experience, years };
+  const email = String(fields.get("email") ?? "").trim();
+  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("invalidEmail");
+  return { firstName, lastName, experience, years, email };
+}
+
+function EntryForm({ t, busy, message, clear, submit, initialMode, mail, recover, passkeys, authenticate }: {
+  passkeys: boolean;
+  authenticate: (mode: Mode, fields?: FormData) => void;
   mail: boolean;
   recover: (email: string) => void;
   initialMode: Mode;
@@ -124,8 +173,10 @@ function PasswordForm({ t, busy, message, clear, submit, initialMode, mail, reco
   submit: (mode: Mode, fields: FormData) => void;
 }) {
   const [mode, setMode] = useState<Mode>(initialMode);
+  const [useKey, setUseKey] = useState(false);
   const address = useRef<HTMLInputElement>(null);
   const registering = mode === "register";
+  const key = registering && passkeys && useKey;
   function switchMode(next: Mode) {
     if (mode === next) return;
     clear();
@@ -142,27 +193,51 @@ function PasswordForm({ t, busy, message, clear, submit, initialMode, mail, reco
       <form method="post" className="account-password-form" onInput={clear}
         onSubmit={event => {
           event.preventDefault();
-          submit(mode, new FormData(event.currentTarget));
+          if (!key) submit(mode, new FormData(event.currentTarget));
         }}>
         <fieldset disabled={busy}>
-          {registering && <NameFields t={t} />}
-          <label htmlFor="account-email">{t.email}</label>
-          <input ref={address} id="account-email" type="email" name="email" autoComplete="username" inputMode="email"
-            autoCorrect="off" autoCapitalize="none" spellCheck={false} required maxLength={254} />
-          <PasswordField key={mode} t={t} mode={mode} />
-          {registering && <>
-            <PasswordField t={t} mode={mode} confirm />
-            <p className="account-note">{mail ? t.registerMail : t.recovery}</p>
+          {registering ? <>
+            <NameFields t={t} />
+            <ContactFields t={t} />
+            {passkeys && <fieldset className="account-method">
+              <legend>{t.loginMethod}</legend>
+              <div className="account-modes">
+                <button type="button" className="account-use-password" aria-pressed={!key}
+                  onClick={() => { clear(); setUseKey(false); }}>{t.password}</button>
+                <button type="button" className="account-use-key" aria-pressed={key}
+                  onClick={() => { clear(); setUseKey(true); }}>{t.passkey}</button>
+              </div>
+            </fieldset>}
+          </> : <>
+            <label htmlFor="account-email">{t.email}</label>
+            <input ref={address} id="account-email" type="email" name="email" autoComplete="username" inputMode="email"
+              autoCorrect="off" autoCapitalize="none" spellCheck={false} required maxLength={254} />
           </>}
+          {key ? <p className="account-note">{t.explanation}</p> : <>
+            <PasswordField key={mode} t={t} mode={mode} />
+            {registering && <PasswordField t={t} mode={mode} confirm />}
+          </>}
+          {registering && <p className="account-note">{mail ? t.registerMail : t.mailUnavailable}</p>}
           {message && <p role="alert">{t[message]}</p>}
-          <button type="submit" className="account-primary account-password-submit">
-            {registering ? t.signUp : t.signIn}
-          </button>
+          {key ? (
+            <button type="button" className="account-primary account-register" onClick={event => {
+              const form = event.currentTarget.form;
+              if (form?.reportValidity()) authenticate("register", new FormData(form));
+            }}>{t.registerKey}</button>
+          ) : (
+            <button type="submit" className="account-primary account-password-submit">
+              {registering ? t.signUp : t.signIn}
+            </button>
+          )}
           {!registering && (mail
             ? <button type="button" className="account-forgot" onClick={() => recover(address.current?.value ?? "")}>{t.forgot}</button>
             : <p className="account-note">{t.mailUnavailable}</p>)}
         </fieldset>
       </form>
+      {!registering && passkeys && <div className="account-keys">
+        <button className="account-signin" disabled={busy} onClick={() => authenticate("login")}>{t.login}</button>
+        <details><summary>{t.detail}</summary><p>{t.explanation}</p></details>
+      </div>}
     </>
   );
 }
@@ -183,10 +258,11 @@ type Controls = {
   perform: (action: () => Promise<void>) => Promise<void>;
 };
 
-function CodeForm({ t, busy, clear, perform, number, sent, onVerified, resetEmail, onReset, back }: Controls & {
+function CodeForm({ t, busy, clear, perform, number, sent, onVerified, contact, resetEmail, onReset, back }: Controls & {
   number?: string;
   sent?: boolean;
   onVerified?: (user: Profile) => void;
+  contact?: string;
   resetEmail?: string;
   onReset?: () => void;
   back?: () => void;
@@ -199,7 +275,7 @@ function CodeForm({ t, busy, clear, perform, number, sent, onVerified, resetEmai
     const timer = window.setTimeout(() => setWaiting(false), 60_000);
     return () => window.clearTimeout(timer);
   }, [waiting]);
-  const [email, setEmail] = useState(resetEmail ?? "");
+  const [email, setEmail] = useState(resetEmail ?? contact ?? "");
   const flow = number ? "verify" : "reset";
   const emailId = flow + "-email";
   const codeId = flow + "-code";
@@ -239,7 +315,7 @@ function CodeForm({ t, busy, clear, perform, number, sent, onVerified, resetEmai
         {number && !enterCode && <p className="account-note">{t.verifyHint}</p>}
         {!enterCode && <>
           <label htmlFor={emailId}>{t.email}</label>
-          <input id={emailId} type="email" name="email" defaultValue={email} required maxLength={254}
+          <input id={emailId} type="email" name="email" defaultValue={email} readOnly={Boolean(contact)} required maxLength={254}
             inputMode="email" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
         </>}
         {enterCode && <>
@@ -270,8 +346,10 @@ function CodeForm({ t, busy, clear, perform, number, sent, onVerified, resetEmai
 
 function NameEditor({ t, user, busy, clear, perform, updated }: Controls & {
   user: Profile;
-  updated: (user: Profile) => void;
+  updated: (user: Profile, sent: boolean) => void;
 }) {
+  const { code: lang } = useSiteLanguage();
+  const incomplete = !complete(user);
   const [editing, setEditing] = useState(false);
   const [saved, setSaved] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -284,8 +362,8 @@ function NameEditor({ t, user, busy, clear, perform, updated }: Controls & {
 
   function save(fields: FormData) {
     return perform(async () => {
-      const result = await request({ action: "updateName", number: user.number, ...readName(fields) });
-      updated(result.user);
+      const result = await request({ action: "updateName", number: user.number, lang, ...readContact(fields, user) });
+      updated(result.user, result.verificationSent === true);
       setSaved(true);
       close();
     });
@@ -293,17 +371,19 @@ function NameEditor({ t, user, busy, clear, perform, updated }: Controls & {
 
   return (
     <div className="account-name-editor">
-      {editing ? (
-        <form method="post" className="account-password-form" onInput={clear}
+      {incomplete || editing ? (
+        <form method="post" className={"account-password-form" + (incomplete ? " account-complete" : "")} onInput={clear}
           onSubmit={event => {
             event.preventDefault();
             save(new FormData(event.currentTarget));
           }}>
           <fieldset disabled={busy}>
+            {incomplete && <legend>{t.completeProfile}</legend>}
             <NameFields t={t} user={user} />
+            <ContactFields t={t} user={user} />
             <div className="account-name-actions">
               <button type="submit" className="account-name-save account-primary">{t.save}</button>
-              <button type="button" className="account-name-cancel" onClick={close}>{t.cancel}</button>
+              {!incomplete && <button type="button" className="account-name-cancel" onClick={close}>{t.cancel}</button>}
             </div>
           </fieldset>
         </form>
@@ -311,7 +391,7 @@ function NameEditor({ t, user, busy, clear, perform, updated }: Controls & {
         <>
           <button type="button" className="account-name-edit" ref={trigger} disabled={busy}
             onClick={() => { clear(); setSaved(false); setEditing(true); }}>
-            {user.firstName && user.lastName ? t.editName : t.addName}
+            {t.editName}
           </button>
           {saved && <p role="status" className="account-success">{t.nameSaved}</p>}
         </>
@@ -320,12 +400,9 @@ function NameEditor({ t, user, busy, clear, perform, updated }: Controls & {
   );
 }
 
-function Settings({ user, mail, sent, verified, renamed, deleted, ...controls }: Controls & {
+function Settings({ user, renamed, deleted, ...controls }: Controls & {
   user: Profile;
-  mail: boolean;
-  sent: boolean;
-  verified: (user: Profile) => void;
-  renamed: (user: Profile) => void;
+  renamed: (user: Profile, sent: boolean) => void;
   deleted: () => void;
 }) {
   const { t, busy, clear, perform } = controls;
@@ -358,11 +435,9 @@ function Settings({ user, mail, sent, verified, renamed, deleted, ...controls }:
   return (
     <section className="account-settings" aria-labelledby="settings-title">
       <h3 id="settings-title">{t.settings}</h3>
-      {!deleting && !key && (user.verified
-        ? <p role="status" className="account-verified">{t.verified}</p>
-        : mail ? <CodeForm {...controls} number={number} sent={sent} onVerified={verified} />
-        : <p className="account-note">{t.mailUnavailable}</p>)}
-      {!deleting && !key && <NameEditor {...controls} user={user} updated={renamed} />}
+      {!deleting && user.verified && <p role="status" className="account-verified">{t.verified}</p>}
+      {!deleting && key && <p className="account-note">{t.explanation}</p>}
+      {!deleting && complete(user) && <NameEditor {...controls} user={user} updated={renamed} />}
       <div className="account-danger">
         {!deleting ? (
           <button ref={trigger} className="account-delete" disabled={busy} onClick={() => { clear(); setDeleting(true); }}>{t.deleteAccount}</button>
@@ -415,6 +490,10 @@ export default function Account() {
   const chosen = topics.get(selected);
   const recovering = mail && resetEmail !== null;
   const showForm = !saved && (status === "ready" || status === "passwordOnly");
+
+  useEffect(() => {
+    if (status !== "loading" && status !== "failed") setVisitSession(Boolean(user));
+  }, [status, user]);
 
   useEffect(() => {
     let active = true;
@@ -525,25 +604,32 @@ export default function Account() {
     notify();
   }
 
+  function renamed(student: Profile, sent: boolean) {
+    setUser(student);
+    if (sent) setVerificationSent(true);
+    notify();
+  }
+
   function withPassword(mode: Mode, fields: FormData) {
     return perform(async () => {
-      const email = String(fields.get("email") ?? "").trim();
+      const profile = mode === "register" ? readContact(fields) : { email: String(fields.get("email") ?? "").trim() };
       const password = mode === "register" ? newPassword(fields) : String(fields.get("password") ?? "");
-      const name = mode === "register" ? readName(fields) : {};
-      const result = await request({ action: "password", mode, email, password, lang: code, ...name });
+      const result = await request({ action: "password", mode, password, lang: code, ...profile });
       signedIn(result.user, result.verificationSent === true);
     });
   }
 
-  function authenticate(mode: Mode) {
+  function authenticate(mode: Mode, fields?: FormData) {
     return perform(async () => {
-      const { options } = await request({ action: "begin", mode });
+      if (mode === "register" && !fields) throw new Error("invalidName");
+      const profile = fields ? { ...readContact(fields), lang: code } : {};
+      const { options } = await request({ action: "begin", mode, ...profile });
       const credential = await (mode === "register"
         ? startRegistration({ optionsJSON: options })
         : startAuthentication({ optionsJSON: options })
       ).catch(() => { throw new Error("cancelled"); });
       const result = await request({ action: "finish", mode, credential });
-      signedIn(result.user);
+      signedIn(result.user, result.verificationSent === true);
     });
   }
 
@@ -601,9 +687,21 @@ export default function Account() {
                 {user?.firstName && user.lastName && <p className="account-fullname">
                   <bdi>{user.firstName}</bdi>{" "}<bdi>{user.lastName}</bdi>
                 </p>}
+                {user?.email && <p className="account-contact"><bdi>{user.email}</bdi></p>}
+                {user && (user.experience || user.years != null) && <p className="account-experience">
+                  {user.experience && t.experienceOptions[user.experience]}
+                  {user.experience && user.years != null && " · "}
+                  {user.years != null && (user.years === 0 ? t.underYear
+                    : new Intl.NumberFormat(code, { style: "unit", unit: "year", unitDisplay: "long" }).format(user.years))}
+                </p>}
                 {user?.owner && <Link className="account-admin" href="/admin/" prefetch={false}>
                   {t.admin} <span aria-hidden="true">↗</span>
                 </Link>}
+                {user && !complete(user) && <NameEditor {...controls} key={"profile-" + user.number} user={user} updated={renamed} />}
+                {user?.email && !user.verified && (mail
+                  ? <CodeForm {...controls} key={"verify-" + user.number} number={user.number} contact={user.email} sent={verificationSent}
+                    onVerified={student => signedIn(student)} />
+                  : <p className="account-note">{t.mailUnavailable}</p>)}
                 <h2>{t.saved}</h2>
                 <p>{course.title} {course.subtitle}</p>
                 {!user && <p className="account-note">{temporary ? t.temporary : t.privateNote}</p>}
@@ -640,9 +738,7 @@ export default function Account() {
                     })}
                   </ul>}
                 </div>
-                {user && <Settings {...controls} key={user.number} user={user} mail={mail} sent={verificationSent}
-                  verified={student => signedIn(student)}
-                  renamed={student => { setUser(student); notify(); }}
+                {user && <Settings {...controls} key={user.number} user={user} renamed={renamed}
                   deleted={() => {
                     setNotice(user.method === "passkey" ? "deletedKey" : "deleted");
                     setVerificationSent(false);
@@ -671,15 +767,10 @@ export default function Account() {
                     {notice && <p className="account-success" role="status">
                       {notice === "deletedKey" ? t.deleted + " " + t.keyNote : t[notice]}
                     </p>}
-                    <PasswordForm initialMode={initialMode} t={t} busy={busy} message={message === "cancelled" ? null : message}
+                    <EntryForm initialMode={initialMode} t={t} busy={busy} message={message}
+                      passkeys={status === "ready"} authenticate={authenticate}
                       mail={mail} clear={clear} submit={withPassword}
                       recover={email => { clear(); setInitialMode("login"); setResetEmail(email); }} />
-                    {status === "ready" && <div className="account-keys">
-                      <button className="account-signin" disabled={busy} onClick={() => authenticate("login")}>{t.login}</button>
-                      <button className="account-register" disabled={busy} onClick={() => authenticate("register")}>{t.registerKey}</button>
-                      {message === "cancelled" && <p role="alert">{t.cancelled}</p>}
-                      <details><summary>{t.detail}</summary><p>{t.explanation}</p></details>
-                    </div>}
                   </> : status === "failed" ? <>
                     <p>{message ? t[message] : t.failure}</p>
                     <button className="account-retry" onClick={() => window.location.reload()}>{t.retry}</button>

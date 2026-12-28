@@ -5,6 +5,7 @@ import "./about.css";
 import { IRINA_EXPERIENCE_LABEL } from "./site-content";
 import SiteLanguageSync from "./site-language-sync";
 import RotatePhoneScreen from "./rotate-phone-screen";
+import VisitTracker from "./visit-tracker";
 
 const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 const siteUrl = "https://www.nailcoachai.com";
@@ -164,6 +165,7 @@ export default function RootLayout({
       <body>
         {children}
         <SiteLanguageSync />
+        <VisitTracker />
         <RotatePhoneScreen />
         <script
           type="application/ld+json"

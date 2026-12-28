@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import test from "node:test";
+import { bindEmail } from "../server/student-contact.mjs";
 import { directory } from "../server/student-admin-directory.mjs";
 import { emailId } from "../server/student-password.mjs";
 
@@ -14,6 +15,15 @@ const passwordProfile = {
   password: { hash: "sensitive", failures: [] }, challenge: { hash: "private" },
   saved: ["00.2", "04.4"], sessions: [], verified: true, registeredAt, lastActiveAt,
 };
+
+function metadata(row, lastLoginAt = null, saved = ["00.2", "04.4"]) {
+  assert.match(row.ref, /^[A-Za-z0-9_-]{8}\.[A-Za-z0-9_-]{43}$/);
+  return {
+    ref: row.ref, saved, lastLoginAt,
+    learning: { level: "unknown", current: null, completed: [], updatedAt: null },
+    visits: { since: null, total: 0, lastSeenAt: null, starts: [] },
+  };
+}
 
 function fixture() {
   const files = new Map();
@@ -49,9 +59,10 @@ test("exact email lookup works without enumerating, exposing credentials or muta
   const f = fixture();
   const original = structuredClone(passwordProfile);
   f.add(addressId);
-  const expected = { number: addressId.slice(0, 8), method: "password", verified: true,
+  const found = await f.lookup("  LEARNER+One@EXAMPLE.COM  ");
+  const expected = { ...metadata(found.row), number: addressId.slice(0, 8), method: "password", verified: true,
     registeredAt, lastActiveAt, savedCount: 2 };
-  assert.deepEqual(await f.lookup("  LEARNER+One@EXAMPLE.COM  "), { row: expected });
+  assert.deepEqual(found, { row: expected });
   assert.deepEqual(f.stats.paths, [pathFor(addressId)]);
   assert.deepEqual(await f.lookup("other@example.com"), { row: null });
   assert.equal(f.stats.calls, 0);
@@ -64,9 +75,9 @@ test("exact email lookup works without enumerating, exposing credentials or muta
 test("only valid email profile names appear in the private directory and exact search", async () => {
   const f = fixture();
   const name = { firstName: "Марія-Луїза", lastName: "O’Neil García" };
-  const plain = { number: addressId.slice(0, 8), method: "password", verified: true,
-    registeredAt, lastActiveAt, savedCount: 2 };
   f.add(addressId, { ...passwordProfile, ...name, email, note: "private" });
+  const plain = { ...metadata((await f.list()).rows[0]), number: addressId.slice(0, 8), method: "password", verified: true,
+    registeredAt, lastActiveAt, savedCount: 2 };
   assert.deepEqual((await f.list()).rows, [{ ...plain, ...name }]);
   assert.deepEqual(await f.lookup(email), { row: { ...plain, ...name } });
   for (const invalid of [{ firstName: "Only" }, { ...name, firstName: { secret: true } },
@@ -87,10 +98,11 @@ test("legacy profiles use actual session issue time and never use upload time fo
   sessions.push({ expires: "bad" }, { expires: Date.now() + 24 * 60 * 60_000 });
   f.add(id, { key: "credential", publicKey: "private", verified: true, sessions, saved: [] }, lastActiveAt);
   f.add(addressId, { password: {}, saved: [], sessions: [] });
-  assert.deepEqual((await f.list()).rows, [
-    { number: id.slice(0, 8), method: "passkey", verified: false,
+  const rows = (await f.list()).rows;
+  assert.deepEqual(rows, [
+    { ...metadata(rows[0], lastActiveAt, []), number: id.slice(0, 8), method: "passkey", verified: false,
       registeredAt: null, lastActiveAt, savedCount: 0 },
-    { number: addressId.slice(0, 8), method: "password", verified: false,
+    { ...metadata(rows[1], null, []), number: addressId.slice(0, 8), method: "password", verified: false,
       registeredAt: null, lastActiveAt: null, savedCount: 0 },
   ]);
 });
@@ -155,4 +167,23 @@ test("duplicate metadata is counted once and a stuck storage cursor cannot loop"
   assert.equal(f.stats.paths.length, 1);
   f.store.list = async () => ({ blobs: [blob], hasMore: true, cursor: "stuck" });
   await assert.rejects(f.list(), /pagination/);
+});
+
+test("a bound passkey email and experience are visible to the owner only for the matching record", async () => {
+  const f = fixture();
+  const record = { key: "device", verified: true, firstName: "Chloé", lastName: "Chen",
+    years: 0, experience: "learning", saved: ["00.2", "00.2", "unknown"] };
+  await bindEmail(record, addressId, email, secret);
+  assert.ok(!JSON.stringify(record).includes(email));
+  f.add(addressId, record);
+  const { row } = await f.lookup(email);
+  assert.deepEqual(row, { ...metadata(row, null, ["00.2"]), number: addressId.slice(0, 8),
+    email, firstName: "Chloé", lastName: "Chen", experience: "learning", years: 0, method: "passkey",
+    verified: true, registeredAt: null, lastActiveAt: null, savedCount: 1 });
+  assert.deepEqual((await f.list()).rows, [row]);
+  const another = "another@example.com";
+  f.add(emailId(another, secret), record);
+  assert.deepEqual(await f.lookup(another), { row: null });
+  f.add(addressId, { ...record, contact: "broken", email });
+  assert.deepEqual(await f.lookup(email), { row: null });
 });

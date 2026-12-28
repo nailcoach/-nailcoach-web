@@ -3,29 +3,21 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { flushSync } from "react-dom";
+import { accountFetch } from "../visit-tracker";
 import SiteHeader from "../site-header";
 import { useSiteLanguage, type SiteLanguageCode } from "../site-language";
 import { copy, type Labels } from "./copy";
+import { fullName, Profiles, StudentCard, type Progress, type Row } from "./student-card";
 
 type Gate = { state: "locked" | "challenge" | "checking" | "unavailable" | "logoutFailed" }
   | { state: "ready"; expiresAt: number };
-type Row = {
-  number: string;
-  firstName?: string;
-  lastName?: string;
-  method: "password" | "passkey";
-  verified: boolean;
-  registeredAt: number | null;
-  lastActiveAt: number | null;
-  savedCount: number;
-};
 type Page = { rows: Row[]; total: number; cursor: string | null };
 type Shared = { lang: SiteLanguageCode; t: Labels; lock: () => void };
 const errors = ["denied", "expired", "invalidEmail", "invalidCode", "unavailable", "busy", "retryLater", "changed", "mailUnavailable"] as const;
 type Failure = (typeof errors)[number];
 
-async function request<T>(signal: AbortSignal, body?: Record<string, string>): Promise<T> {
-  const response = await fetch("/api/admin", {
+async function request<T>(signal: AbortSignal, body?: Record<string, string | string[] | null>): Promise<T> {
+  const response = await accountFetch("/api/admin", {
     signal,
     cache: "no-store",
     credentials: "same-origin",
@@ -129,46 +121,8 @@ function Challenge({ lang, t, lock, open }: Shared & { open: (gate: Gate) => voi
   </>;
 }
 
-function fullName(row: Row) {
-  return row.firstName && row.lastName ? `${row.firstName} ${row.lastName}` : "";
-}
-
 function searchText(value: string) {
   return value.normalize("NFC").trim().toLowerCase().replace(/[’ʼ]/g, "'").replace(/\s+/g, " ");
-}
-
-function Profiles({ rows, lang, t }: { rows: Row[]; lang: SiteLanguageCode; t: Labels }) {
-  const day = new Intl.DateTimeFormat(lang, { day: "2-digit", month: "short", year: "numeric" });
-  const clock = new Intl.DateTimeFormat(lang, { hour: "2-digit", minute: "2-digit" });
-  const date = (value: number | null) => value === null ? "—" :
-    <time dateTime={new Date(value).toISOString()}>{day.format(value)}<span>{clock.format(value)}</span></time>;
-  const headers = [t.identity, t.method, t.verification, t.registered, t.activity, t.saved];
-  return <>
-    <div className="admin-grid admin-labels" aria-hidden="true">{headers.map((header) => <span key={header}>{header}</span>)}</div>
-    <ul className="admin-profiles" aria-label={t.students}>
-      {rows.map((row) => {
-        const name = fullName(row);
-        const passkey = row.method === "passkey";
-        const state = passkey ? "noEmail" : row.verified ? "verified" : "unverified";
-        return <li key={row.number} className="admin-row">
-          <dl className="admin-grid">
-            <div className={name ? "admin-identity admin-named" : "admin-identity"}>
-              <dt>{name ? t.name : t.profile}</dt>
-              <dd>
-                {name && <bdi className="admin-name">{name}</bdi>}
-                <span>{name && <span className="admin-id-label">{t.profile} </span>}{row.number}</span>
-              </dd>
-            </div>
-            <div><dt>{t.method}</dt><dd>{passkey ? t.key : t.password}</dd></div>
-            <div><dt>{t.verification}</dt><dd><span className={`admin-badge admin-${state}`}>{t[state]}</span></dd></div>
-            <div><dt>{t.registered}</dt><dd>{date(row.registeredAt)}</dd></div>
-            <div><dt>{t.activity}</dt><dd>{date(row.lastActiveAt)}</dd></div>
-            <div><dt>{t.saved}</dt><dd>{row.savedCount}</dd></div>
-          </dl>
-        </li>;
-      })}
-    </ul>
-  </>;
 }
 
 function Directory({ lang, t, lock, logout }: Shared & { logout: () => void }) {
@@ -176,6 +130,9 @@ function Directory({ lang, t, lock, logout }: Shared & { logout: () => void }) {
   const [email, setEmail] = useState("");
   const [result, setResult] = useState<Row | null | undefined>();
   const [filter, setFilter] = useState("");
+  const [selected, setSelected] = useState<Row | null>(null);
+  const results = useRef<HTMLDivElement>(null);
+  const opener = useRef(0);
   const [error, setError] = useState<keyof Labels | null>(null);
   const [busy, setBusy] = useState<"list" | "more" | "lookup" | null>("list");
   const current = useRef<AbortController | null>(null);
@@ -230,10 +187,39 @@ function Directory({ lang, t, lock, logout }: Shared & { logout: () => void }) {
     setError(null);
     if (!list) run("list");
   };
+  async function saveLearning(progress: Progress): Promise<keyof Labels | null> {
+    if (!selected) return "unavailable";
+    const controller = new AbortController();
+    current.current = controller;
+    const { signal } = controller;
+    try {
+      const { level, completed, current: lesson } = progress;
+      const { row } = await request<{ row: Row }>(signal, {
+        action: "saveLearning", ref: selected.ref, level, completed, current: lesson,
+      });
+      if (signal.aborted || !row?.ref || !row.learning) return "unavailable";
+      const update = (entry: Row) => entry.ref === selected.ref ? row : entry;
+      setList(page => page && ({ ...page, rows: page.rows.map(update) }));
+      setResult(previous => previous && update(previous));
+      setSelected(row);
+      return null;
+    } catch (e) {
+      const reason = failure(e);
+      if (!signal.aborted && (reason === "denied" || reason === "expired")) lock();
+      return reason === "denied" ? "expired" : reason;
+    }
+  }
+
+  function closeCard() {
+    setSelected(null);
+    // A successful edit changes the row ref and replaces its original trigger.
+    results.current?.querySelectorAll<HTMLButtonElement>(".admin-open")[opener.current]?.focus({ preventScroll: true });
+  }
+
   const term = searchText(filter);
   const visible = result === undefined
     ? (list?.rows ?? []).filter((row) => row.number.toLowerCase().includes(term) ||
-        searchText(fullName(row)).includes(term))
+        searchText(fullName(row)).includes(term) || searchText(row.email ?? "").includes(term))
     : result ? [result] : [];
   const searching = busy === "lookup" || result !== undefined;
   const stale = !!list && error === "changed";
@@ -270,9 +256,10 @@ function Directory({ lang, t, lock, logout }: Shared & { logout: () => void }) {
           </div>}
       </div>
       {error && !stale && <p className="admin-error" role="alert">{t[error]}</p>}
-      <div aria-busy={!!busy}>
+      <div ref={results} aria-busy={!!busy}>
         {busy === "lookup" || busy === "list" ? <p role="status" className="admin-message">{t.loading}</p>
-          : visible.length ? <Profiles rows={visible} t={t} lang={lang}/>
+          : visible.length ? <Profiles rows={visible} t={t} lang={lang} disabled={!!busy}
+            open={row => { opener.current = visible.indexOf(row); setSelected(row); }}/>
           : !error && <p role="status" className="admin-message admin-empty">{searching ? t.none : term ? t.noMatch : t.empty}</p>}
       </div>
       {!searching && list && <div className="admin-pagination">
@@ -285,6 +272,8 @@ function Directory({ lang, t, lock, logout }: Shared & { logout: () => void }) {
       </div>}
       <p className="admin-note">{t.note}</p>
     </section>
+    {selected && <StudentCard row={selected} t={t} lang={lang} close={closeCard} save={saveLearning}
+      refresh={() => { closeCard(); run("list"); }}/>}
   </div>;
 }
 

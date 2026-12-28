@@ -6,6 +6,7 @@ import { createAccountHandler } from "../server/student-account.mjs";
 
 const origin = "https://academy.example";
 const url = origin + "/api/account";
+const enroll = { action: "begin", mode: "register", email: "learner@example.com", firstName: "Inés", lastName: "López" };
 const post = data => new Request(url, {
   method: "POST",
   headers: { origin, "Content-Type": "application/json" },
@@ -31,7 +32,7 @@ test("guest-only configuration never creates a student or a session", async () =
   const state = await api(new Request(url));
   assert.deepEqual(await state.json(), { enabled: false });
   assert.match(state.headers.get("cache-control"), /no-store/);
-  const result = await api(post({ action: "begin", mode: "register" }));
+  const result = await api(post(enroll));
   assert.equal(result.status, 503);
   assert.equal(result.headers.has("set-cookie"), false);
 });
@@ -54,9 +55,30 @@ test("independent instances share a single persisted configuration", async () =>
   for (const response of results) assert.deepEqual(await response.json(), { enabled: true, user: null });
 });
 
+test("passkey registration requires email and both names before issuing a challenge", async () => {
+  const store = memoryStore();
+  const api = createAccountHandler(origin, store);
+  for (const [change, error] of [
+    [{ email: undefined }, "invalidEmail"], [{ email: "invalid" }, "invalidEmail"],
+    [{ firstName: undefined }, "invalidName"], [{ lastName: undefined }, "invalidName"],
+    [{ firstName: "   " }, "invalidName"], [{ lastName: "<img>" }, "invalidName"],
+    [{ years: 81 }, "invalidYears"], [{ years: 1.5 }, "invalidYears"],
+  ]) {
+    const response = await api(post({ ...enroll, ...change }));
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), { error });
+    assert.equal(response.headers.has("set-cookie"), false);
+  }
+  assert.equal(store.rows.size, 0);
+  const signIn = await api(post({ action: "begin", mode: "login" }));
+  assert.equal(signIn.status, 200);
+  assert.equal((await signIn.json()).options.userVerification, "required");
+});
+
 test("registration requires a discoverable key and user verification", async () => {
-  const api = createAccountHandler(origin, memoryStore());
-  const result = await api(post({ action: "begin", mode: "register" }));
+  const store = memoryStore();
+  const api = createAccountHandler(origin, store);
+  const result = await api(post({ ...enroll, experience: "learning", years: 0 }));
   assert.equal(result.status, 200);
   const { options } = await result.json();
   assert.equal(options.rp.id, "academy.example");
@@ -64,6 +86,9 @@ test("registration requires a discoverable key and user verification", async () 
   assert.equal(options.authenticatorSelection.userVerification, "required");
   assert.equal(options.user.id.length, 43);
   const ticket = result.headers.get("set-cookie");
+  assert.ok(ticket.startsWith("__Host-nc-ticket="));
+  assert.ok(!JSON.stringify([options, ticket, ...store.rows]).includes(enroll.email));
+  assert.ok(![...store.rows.keys()].some(key => key.startsWith("students/")));
   for (const flag of ["Secure", "HttpOnly", "SameSite=Strict", "Path=/", "Max-Age=120"]) {
     assert.ok(ticket.includes(flag));
   }

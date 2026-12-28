@@ -50,6 +50,7 @@ function fixture(t, delivery) {
     assert.equal(result.status, 200);
     assert.ok(result.cookie);
     assert.equal(result.body.user.method, "password");
+    assert.equal(result.body.user.email, address);
     assert.equal(result.body.user.verified, false);
     return { ...result, number: result.body.user.number };
   }
@@ -153,7 +154,7 @@ test("recovery hides account status, preserves bookmarks and ends all sessions o
   clientError(await f.post({ ...reset, code }), "invalidCode");
   clientError(await f.post(login), "credentials");
   const fresh = await f.post({ ...login, password: replacement });
-  assert.deepEqual(fresh.body.user, { method: "password", verified: true, saved: ["00.2"], number, ...name });
+  assert.deepEqual(fresh.body.user, { method: "password", verified: true, saved: ["00.2"], number, email, ...name });
 });
 
 test("expired reset code cannot change credentials", async t => {
@@ -191,6 +192,80 @@ test("deletion requires consent, live session and correct password, and erases o
   const recreated = await f.register();
   assert.deepEqual(recreated.body.user.saved, []);
   assert.equal((await f.get(second.cookie)).user, null);
+});
+
+test("passkeys and passwords cannot register another account at the same address", async t => {
+  const f = fixture(t);
+  const passwordAccount = await f.register();
+  const begin = { action: "begin", mode: "register", ...name, email: email.toUpperCase() };
+  const duplicateKey = await f.post(begin);
+  assert.equal(duplicateKey.status, 409);
+  assert.deepEqual(duplicateKey.body, { error: "taken" });
+  assert.equal(duplicateKey.cookie, undefined);
+  assert.deepEqual((await f.get(passwordAccount.cookie)).user, passwordAccount.body.user);
+
+  // Seed an already authenticated passkey profile at the server-issued user handle.
+  const enrollment = await f.post({ ...begin, email: other });
+  assert.equal(enrollment.status, 200);
+  const id = enrollment.body.options.user.id;
+  const number = id.slice(0, 8);
+  const token = randomBytes(32).toString("base64url");
+  const hash = createHash("sha256").update(token).digest("base64url");
+  const cookie = "__Host-nc-session=" + id + "." + token;
+  const path = "students/v1/" + id + ".json";
+  await f.store.write(path, {
+    key: randomBytes(32).toString("base64url"), saved: ["00.2"], used: [],
+    sessions: [{ hash, expires: Date.now() + 60_000 }],
+  });
+  const before = structuredClone(f.rows);
+  const duplicatePassword = await f.post({ ...login, ...name, mode: "register", email: other.toUpperCase() });
+  assert.equal(duplicatePassword.status, 409);
+  assert.deepEqual(duplicatePassword.body, { error: "taken" });
+  assert.equal(duplicatePassword.cookie, undefined);
+  const edit = { action: "updateName", number, ...name, experience: "working", years: 4, lang: "es" };
+  clientError(await f.post({ ...edit, email }, cookie), "wrongEmail");
+  assert.deepEqual(f.rows, before);
+  assert.equal(f.outbox.length, 1);
+  const result = await f.post({ ...edit, email: other, owner: true, verified: true }, cookie);
+  const user = { number, ...name, email: other, method: "passkey", verified: false,
+    saved: ["00.2"], experience: "working", years: 4 };
+  assert.deepEqual(result.body, { user, verificationSent: true });
+  assert.equal(f.outbox.length, 2);
+  const { to, lang, purpose, code } = f.outbox.at(-1);
+  assert.deepEqual([to, lang, purpose], [other, "es", "verify"]);
+  const verification = await f.post({ action: "verify", number, code }, cookie);
+  assert.deepEqual(verification.body, { user: { ...user, verified: true } });
+  f.reconnect();
+  assert.deepEqual((await f.get(cookie)).user, verification.body.user);
+  const recovery = await f.post({ ...forgot, email: other });
+  assert.deepEqual(recovery.body, { ok: true });
+  assert.equal(f.outbox.length, 2);
+  clientError(await f.post({ ...reset, email: other, code }), "invalidCode");
+  clientError(await f.post({ ...login, email: other }), "credentials");
+  assert.deepEqual((await f.get(cookie)).user, verification.body.user);
+  assert.deepEqual((await f.get(passwordAccount.cookie)).user, passwordAccount.body.user);
+  const records = JSON.stringify([...f.rows]).toLowerCase();
+  assert.ok(!records.includes(email) && !records.includes(other));
+});
+
+test("a contact copied between records cannot expose another student's email", async t => {
+  const f = fixture(t);
+  const a = await f.register();
+  const b = await f.register(other);
+  const student = cookie => f.rows.get("students/v1/" + cookie.split("=")[1].split(".")[0] + ".json").value;
+  const first = student(a.cookie);
+  const second = student(b.cookie);
+  assert.equal(typeof first.contact, "string");
+  assert.equal(typeof second.contact, "string");
+  assert.notEqual(first.contact, second.contact);
+  const records = JSON.stringify([...f.rows]).toLowerCase();
+  assert.ok(!records.includes(email) && !records.includes(other));
+  first.contact = second.contact;
+  f.reconnect();
+  const restored = (await f.get(a.cookie)).user;
+  assert.equal(restored.number, a.number);
+  assert.equal(restored.email, undefined);
+  assert.deepEqual((await f.get(b.cookie)).user, b.body.user);
 });
 
 test("passkey accounts require fresh user verification before removal", async t => {

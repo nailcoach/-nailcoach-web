@@ -138,7 +138,8 @@
 .account-modes button[aria-pressed="true"] { background: #fffdf9; box-shadow: 0 2px 6px #472c3021; }
 .account-password-form fieldset { margin: 0; padding: 0; border: 0; min-inline-size: 0; }
 .account-password-form label { display: block; margin: 16px 0 7px; font-size: 14px; font-weight: 600; }
-.account-password-form input {
+.account-password-form :is(input, select) {
+  min-width: 0;
   display: block;
   width: 100%;
   min-height: 48px;
@@ -155,6 +156,10 @@
   gap: 0 14px;
 }
 .account-names > div, .account-names input { min-width: 0; }
+.account-background { display: flex; align-items: end; flex-wrap: wrap; gap: 0 14px; }
+.account-background > div { min-width: 0; flex: 1 1 100px; }
+.account-background > div:first-child { flex: 2 1 172px; }
+.account-background select { text-overflow: ellipsis; }
 .account-secret { position: relative; }
 .account-secret input { padding-right: 50px; }
 .account-secret .account-reveal {
@@ -175,11 +180,15 @@
   stroke-linecap: round;
 }
 .account-password-form .account-note { margin-top: 7px; }
-.account-password-form .account-password-submit { width: 100%; }
+.account-password-form :is(.account-password-submit, .account-register) { width: 100%; }
+.account-password-form .account-method { margin-top: 20px; }
+.account-method legend { padding: 0; margin-bottom: 9px; font-size: 14px; font-weight: 600; }
+.account-method .account-modes { background: transparent; border: 1px solid #c7afa4; }
+.account-method button[aria-pressed="true"] { background: #f0dfd9; box-shadow: none; }
+.account-method button { overflow-wrap: anywhere; padding-inline: 4px; }
 .account-keys { margin: 18px 0 6px; padding-top: 16px; border-top: 1px solid var(--line); text-align: center; }
 .account-keys button { width: 100%; }
 .account-keys .account-signin { border: 1px solid #ad7890; min-height: 46px; }
-.account-keys .account-register { padding-inline: 4px; font-size: 13px; }
 .account-keys details { margin-top: 0; text-align: left; }
 .account-keys summary { text-align: center; font-size: 13px; color: #675350; padding-block: 7px; }
 .account-keys button:not(:disabled):hover, .account-reveal:hover { background: #efdfd8; }
@@ -231,7 +240,20 @@
   font-weight: 600;
   overflow-wrap: anywhere;
 }
+.account-dashboard .account-contact,
+.account-dashboard .account-experience { margin: 0 0 16px; font-size: 14px; overflow-wrap: anywhere; }
+.account-dashboard .account-fullname + .account-contact,
+.account-dashboard .account-contact + .account-experience { margin-top: -13px; }
 .account-dashboard form { margin-top: 26px; }
+.account-dashboard > .account-code,
+.account-name-editor .account-complete {
+  margin: 12px 0 24px;
+  padding: 16px;
+  background: #f6e8e3;
+  border-radius: 16px;
+}
+.account-complete legend { padding: 0; color: var(--wine); font: 500 23px/1.25 var(--serif); }
+.account-dashboard > .account-code .account-note:first-child { margin-top: 0; }
 .account-dashboard label { font-size: 14px; font-weight: 600; }
 .account-choice {
   margin-top: 9px;

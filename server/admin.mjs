@@ -5,7 +5,7 @@ import {
   cookie, current, digest, grantName, isId, isOwner, loadSecret, readCookie, reply, requestBody, studentFile,
 } from "./account-session.mjs";
 import { normalizeEmail } from "./student-password.mjs";
-import { directory } from "./student-admin-directory.mjs";
+import { directory, saveLearning } from "./student-admin-directory.mjs";
 
 const grantTTL = 15 * 60_000;
 const error = (message, status) => reply({ error: message }, status);
@@ -52,23 +52,26 @@ export function createAdminHandler(origin, store, sendMail, ownerEmail) {
       return locked(req);
     }
     const body = await requestBody(req).catch(() => null);
-    if (!["send", "verify", "logout", "list", "lookup"].includes(body?.action)) return error("invalid", 400);
-    const read = body.action === "list" || body.action === "lookup";
-    const found = await authorized(req, !read);
+    if (!["send", "verify", "logout", "list", "lookup", "saveLearning"].includes(body?.action)) return error("invalid", 400);
+    const directoryAction = ["list", "lookup", "saveLearning"].includes(body.action);
+    const found = await authorized(req, !directoryAction);
     if (!found) return locked(req);
     const { id, hash, etag, value } = found;
     const active = liveSession(found);
     if (!active) return locked(req);
-    if (read) {
+    if (directoryAction) {
       if (!grantExpiry(req, found)) return error("expired", 401);
       // Bound bursts of expensive directory reads per warm instance.
       const now = Date.now();
       reads = reads.filter(time => time > now - 60_000);
       if (reads.length >= 40) return error("busy", 429);
       reads.push(now);
-      const result = await directory(store, lookupKey, body);
-      // Discard in-flight data if the session was closed during the read.
-      if (!grantExpiry(req, await authorized(req, false))) return error("expired", 401);
+      const stillAuthorized = async () => Boolean(grantExpiry(req, await authorized(req, false)));
+      const result = body.action === "saveLearning"
+        ? await saveLearning(store, lookupKey, body, stillAuthorized, owner)
+        : await directory(store, lookupKey, body, owner);
+      // Discard in-flight data if the session was closed meanwhile.
+      if (result.error === "expired" || !await stillAuthorized()) return error("expired", 401);
       if (result.error) return error(result.error, result.error === "changed" ? 409 : 400);
       return reply(result);
     }
