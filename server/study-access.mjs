@@ -1,3 +1,4 @@
+import { books, privateBooks } from "./study-books.mjs";
 import { brotliDecompressSync, gunzipSync } from "node:zlib";
 import { digest, isId, isOwner, studentFile } from "./account-session.mjs";
 import { emailId, normalizeEmail } from "./student-password.mjs";
@@ -10,13 +11,15 @@ const string = x => typeof x === "string" && x.trim().length > 0;
 
 // Validate the content model separately from production enrollment. Each
 // exercise has exactly one review, linked by an ID within the same lesson.
-export function validStudyLessons(lessons, gel = false) {
-  const lessonId = gel ? /^GL\d{2}\.\d+$/ : /^\d{2}\.\d+$/;
+export function validStudyLessons(lessons, course = false) {
+  const book = course === true ? books.gel : Object.hasOwn(books,course) ? books[course] : null;
+  if (course && !book) return false;
+  const lessonId = book ? /^[A-Z]{2}\d{2}\.\d+$/ : /^\d{2}\.\d+$/;
   if (!Array.isArray(lessons) || !lessons.length) return false;
   const lessonIds = new Set();
   const ids = new Set();
   for (const lesson of lessons) {
-    if (!string(lesson?.id) || !lessonId.test(lesson.id) || lessonIds.has(lesson.id) ||
+    if (!string(lesson?.id) || !lessonId.test(lesson.id) || (book && !lesson.id.startsWith(book.prefix)) || lessonIds.has(lesson.id) ||
         !string(lesson.title) || !string(lesson.objective) ||
         !Array.isArray(lesson.blocks) || !lesson.reinforcement?.keyPoints?.length) return false;
     lessonIds.add(lesson.id);
@@ -62,19 +65,23 @@ export function decodePacket(encoded) {
   } catch { return null; }
 }
 
-// The second packet is content only. It never supplies a new roster.
-const moduleLengths = [3,3,2,2,2,2,2,4,3];
+// Additional packets contain only learning content. Never take a roster from a book.
 const strings = list => Array.isArray(list) && list.length > 0 && list.every(string);
 export function decodeGelPacket(encoded) {
-  if (!encoded) return null;
+  return decodeBook("gel",encoded);
+}
+
+export function decodeBook(course,encoded) {
+  if (!encoded || !Object.hasOwn(books,course)) return null;
+  const {prefix,lengths:moduleLengths} = books[course];
   try {
     const { modules, lessons } = JSON.parse(brotliDecompressSync(Buffer.from(encoded, "base64"),
-      { maxOutputLength: 230000 }));
+      { maxOutputLength: 350000 }));
     if (!Array.isArray(modules) || modules.length !== moduleLengths.length ||
-        !validStudyLessons(lessons,true) || lessons.length !== 23) return null;
+        !validStudyLessons(lessons,course) || lessons.length !== moduleLengths.reduce((a,b) => a+b,0)) return null;
     let index = 0;
     for (const [i,m] of modules.entries()) {
-      const id = "GL" + String(i + 1).padStart(2,"0");
+      const id = prefix + String(i + 1).padStart(2,"0");
       if (m.id !== id || !string(m.title) || !string(m.outcome) || !Array.isArray(m.lessonIds) ||
           m.lessonIds.length !== moduleLengths[i]) return null;
       for (const [j,part] of m.lessonIds.entries()) {
@@ -98,7 +105,12 @@ export function decodeGelPacket(encoded) {
 
 const core = process.env.VERCEL_ENV === "production"
   ? decodePacket(process.env.NAILCOACH_STUDY_P1) : null;
-export const productionPacket = core ? { ...core, gel: decodeGelPacket(process.env.NAILCOACH_STUDY_GEL) } : null;
+const contentKey = process.env.NAILCOACH_STUDY_34_KEY;
+export const productionPacket = core ? {
+  ...core,
+  gel: decodeGelPacket(process.env.NAILCOACH_STUDY_GEL),
+  ...privateBooks(contentKey,decodeBook),
+} : null;
 
 // Resolve the two previously reviewed accounts exactly once. Some profile
 // numbers render capital I and lowercase l identically. Ambiguity fails closed.

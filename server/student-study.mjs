@@ -1,3 +1,4 @@
+import { books } from "./study-books.mjs";
 import { BlobPreconditionFailedError } from "@vercel/blob";
 import { current, reply, requestBody, studentFile } from "./account-session.mjs";
 import { studyAccess } from "./study-access.mjs";
@@ -14,12 +15,12 @@ const summary = ({id,title,moduleId,objective,estimatedMinutes,blocks}) =>
 
 // Never ship the answer key to the browser. Explanations become available
 // for individual attempted questions only, derived from the current packet.
-function reader(lesson, gel) {
+function reader(lesson, written) {
   const blocks = lesson.blocks.map(block => block.type === "question"
     ? {id:block.id,type:block.type,question:block.question,required:block.required,
       answerFormat:block.answerFormat,options:block.options}
-    : gel && block.type === "practice" ? {...block,exampleAnswer:undefined} : block);
-  const reinforcement = gel ? {...lesson.reinforcement,keyPoints:[]} : lesson.reinforcement;
+    : written && block.type === "practice" ? {...block,exampleAnswer:undefined} : block);
+  const reinforcement = written ? {...lesson.reinforcement,keyPoints:[]} : lesson.reinforcement;
   return {...summary(lesson),blocks,reinforcement};
 }
 
@@ -34,7 +35,7 @@ function draftFor(record, task, single) {
   return {practice:entry.practice,checks:entry.checks,reviewed:entry.reviewed};
 }
 
-function publicRecord(lesson, saved, gel) {
+function publicRecord(lesson, saved, written) {
   const {revision,step,finishedAt,updatedAt} = saved;
   const blocks = tasks(lesson);
   const single = blocks.length === 1;
@@ -47,8 +48,8 @@ function publicRecord(lesson, saved, gel) {
   }
   return {revision,step,answers,practices,finishedAt,updatedAt,
     // A worked example belongs to self-review, after the learner writes a draft.
-    ...(gel && saved.practice?.trim() && {exampleAnswer:blocks[0].exampleAnswer}),
-    ...(gel && questions(lesson).every(q => answers[q.id]) && {keyPoints:lesson.reinforcement.keyPoints}),
+    ...(written && saved.practice?.trim() && {exampleAnswer:blocks[0].exampleAnswer}),
+    ...(written && questions(lesson).every(q => answers[q.id]) && {keyPoints:lesson.reinforcement.keyPoints}),
     // Allow an already-open tab running the previous reader to finish its lesson.
     ...(single && practices[blocks[0].id])};
 }
@@ -57,8 +58,12 @@ function publicRecord(lesson, saved, gel) {
 // practice drafts and individual answer selections stay in the reader.
 export function studyFields(student) {
   const study = studySummary(student.studyP1);
-  const gelStudy = studySummary(student.studyGel);
-  return {...(study && {study}),...(gelStudy && {gelStudy})};
+  const fields = study ? {study} : {};
+  for (const [course,{bucket}] of Object.entries(books)) {
+    const summary = studySummary(student[bucket]);
+    if (summary) fields[course+"Study"] = summary;
+  }
+  return fields;
 }
 
 function studySummary(records) {
@@ -153,20 +158,24 @@ export function createStudyHandler(origin, store, owner, packet) {
     const {id,value,etag} = found;
     if (!await studyAccess(store,owner,packet,id,value)) return forbidden();
     const courses = new URL(req.url).searchParams.getAll("course");
-    if (courses.length > 1 || (courses.length && courses[0] !== "gel")) return invalid();
-    const gel = courses[0] === "gel";
-    if (gel && !packet.gel) return forbidden();
-    const bucket = gel ? "studyGel" : "studyP1";
-    const lessons = gel ? packet.gel.lessons : packet.lessons;
+    const course = courses[0];
+    if (courses.length > 1 || (courses.length && !Object.hasOwn(books,course))) return invalid();
+    const written = !!course;
+    const resource = written ? packet[course] : packet;
+    const selected = typeof resource === "function" ? await resource(store) : resource;
+    if (!selected) return forbidden();
+    const bucket = written ? books[course].bucket : "studyP1";
+    const {lessons} = selected;
     const number = id.slice(0,8);
     if (!body) {
       const records = {};
       for (const lesson of lessons) {
         const saved = value[bucket]?.[lesson.id];
-        if (saved) records[lesson.id] = publicRecord(lesson,saved,gel);
+        if (saved) records[lesson.id] = publicRecord(lesson,saved,written);
       }
       return reply({number,lessons:lessons.map(summary),records,
-        ...(gel ? {course:"gel",modules:packet.gel.modules} : packet.gel && {gelAvailable:true})});
+        ...(written ? {course,modules:selected.modules} : packet.gel && {gelAvailable:true}),
+        available:Object.keys(books).filter(key => !!packet[key])});
     }
     const {action,revision} = body;
     if (typeof action !== "string" || !Object.hasOwn(allowed,action) ||
@@ -181,7 +190,7 @@ export function createStudyHandler(origin, store, owner, packet) {
       ...(tasks(lesson).length === 1 ? emptyTask() : {practices:{}}),
       questions:questions(lesson).length,finishedAt:null,history:[]};
     const now = Date.now();
-    if (gel && !record.finishedAt && action === "save" && body.reviewed &&
+    if (written && !record.finishedAt && action === "save" && body.reviewed &&
         (!record.practice?.trim() || body.practice !== record.practice)) return invalid();
     const error = update(record,lesson,body,now);
     if (error) return error;
@@ -197,7 +206,7 @@ export function createStudyHandler(origin, store, owner, packet) {
       // Reread and recheck the session and lesson revision once.
       return repeat ? handle(req,body,false) : changed();
     }
-    return reply({number,record:publicRecord(lesson,record,gel),...(action === "open" && {lesson:reader(lesson,gel)})});
+    return reply({number,record:publicRecord(lesson,record,written),...(action === "open" && {lesson:reader(lesson,written)})});
   }
   return async req => {
     try {

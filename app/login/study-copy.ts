@@ -1,3 +1,4 @@
+import { courseLabels } from "../courses/copy";
 import type { SiteLanguageCode } from "../site-language";
 
 export const trialTotal = 6;
@@ -66,3 +67,26 @@ export const gelLabels = {
     example: "Ejemplo para comparar", first: "Primero guarda tu respuesta en el paso anterior.",
   },
 };
+
+// Extra courses use the same written-practice reader. Titles are shared
+// with the catalog, while lesson bodies are only served after sign-in.
+export const books = ["gel", "modeling", "strengthening"] as const;
+export type Book = typeof books[number];
+export const bookTotals = { gel: gelTotal, modeling: 16, strengthening: 14 };
+export const bookNumbers = { gel: 2, modeling: 3, strengthening: 4 };
+export const bookUrl = (book: Book) => "/study/?course=" + book;
+
+const preview = {
+  ru: "Рабочая версия на русском языке. Письменные задания и самопроверка. Практику на модели согласуйте с преподавателем.",
+  uk: "Робоча версія російською мовою. Письмові завдання й самоперевірка. Практику на моделі узгодьте з викладачем.",
+  en: "Draft lessons in Russian with written exercises and self-review. Get instructor approval before working on a model.",
+  es: "Versión preliminar en ruso con ejercicios escritos y autoevaluación. Consulta con tu docente antes de practicar en una persona.",
+};
+
+export function bookLabels(book: Book, lang: SiteLanguageCode) {
+  const labels = gelLabels[lang];
+  if (book === "gel") return labels;
+  const { title, subtitle } = courseLabels[lang][book];
+  return { ...labels, title: title + " " + subtitle, language: preview[lang],
+    prefix: labels.prefix.replace(/2$/, String(bookNumbers[book])) };
+}

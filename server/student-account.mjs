@@ -1,3 +1,4 @@
+import { courseAccess } from "./study-books.mjs";
 import { BlobPreconditionFailedError } from "@vercel/blob";
 import { randomBytes } from "node:crypto";
 import { sealData, unsealData } from "iron-session";
@@ -178,7 +179,7 @@ export function createAccountHandler(origin, store, sendMail = null, defer = nul
     const user = profile(id, value, email, owner);
     // The trial must never make normal sign-in unavailable.
     if (await studyAccess(store,ownerEmail,packet,id,value).catch(() => false)) {
-      return { ...user, studyAccess: true, ...(packet.gel && { gelAccess: true }), ...studyFields(value) };
+      return { ...user, studyAccess: true, ...courseAccess(packet), ...studyFields(value) };
     }
     return user;
   }
@@ -228,7 +229,7 @@ export function createAccountHandler(origin, store, sendMail = null, defer = nul
       if (new URL(req.url).searchParams.get("view") === "courses") {
         const found = await current(req, store);
         const allowed = found && await studyAccess(store,ownerEmail,packet,found.id,found.value);
-        return reply({ user: allowed ? { verified: true, studyAccess: true, gelAccess: !!packet.gel } : null });
+        return reply({ user: allowed ? { verified: true, studyAccess: true, gelAccess: !!packet.gel, ...courseAccess(packet) } : null });
       }
       key ??= await loadSecret(store);
       const found = await current(req, store);

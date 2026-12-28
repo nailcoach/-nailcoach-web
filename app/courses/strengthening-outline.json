@@ -1,0 +1,154 @@
+[
+  {
+    "id": "ST01",
+    "ru": "Задача укрепления",
+    "en": "What an overlay can achieve",
+    "es": "Objetivos del refuerzo",
+    "uk": "Мета зміцнення",
+    "lessons": [
+      {
+        "id": "ST01.1",
+        "ru": "Укрепление, выравнивание или ремонт",
+        "en": "Strengthening, leveling or repair",
+        "es": "Refuerzo, nivelación o reparación",
+        "uk": "Зміцнення, вирівнювання чи ремонт"
+      },
+      {
+        "id": "ST01.2",
+        "ru": "Длина, подвижность и нагрузка",
+        "en": "Length, flexibility and daily wear",
+        "es": "Longitud, flexibilidad y uso diario",
+        "uk": "Довжина, гнучкість і навантаження"
+      }
+    ]
+  },
+  {
+    "id": "ST02",
+    "ru": "Материалы для укрепления",
+    "en": "Overlay materials",
+    "es": "Materiales de refuerzo",
+    "uk": "Матеріали для зміцнення",
+    "lessons": [
+      {
+        "id": "ST02.1",
+        "ru": "Зачем системе нужен строительный гель",
+        "en": "The role of builder gel",
+        "es": "Función del gel constructor",
+        "uk": "Роль моделювального гелю"
+      },
+      {
+        "id": "ST02.2",
+        "ru": "Вязкость, текучесть и жёсткость",
+        "en": "Viscosity, flow and rigidity",
+        "es": "Viscosidad, fluidez y rigidez",
+        "uk": "В’язкість, плинність і жорсткість"
+      },
+      {
+        "id": "ST02.3",
+        "ru": "Пудра, полигель и стекловолокно",
+        "en": "Powder, polygel and fiberglass",
+        "es": "Polvo acrílico, polygel y fibra de vidrio",
+        "uk": "Пудра, полігель і скловолокно"
+      }
+    ]
+  },
+  {
+    "id": "ST03",
+    "ru": "Архитектура натурального ногтя",
+    "en": "Natural nail architecture",
+    "es": "Arquitectura de la uña natural",
+    "uk": "Архітектура натурального нігтя",
+    "lessons": [
+      {
+        "id": "ST03.1",
+        "ru": "Продольная и поперечная арки",
+        "en": "Longitudinal and transverse arches",
+        "es": "Arcos longitudinal y transversal",
+        "uk": "Поздовжня й поперечна арки"
+      },
+      {
+        "id": "ST03.2",
+        "ru": "Апекс и стрессовая зона",
+        "en": "The apex and the stress area",
+        "es": "El ápice y la zona de tensión",
+        "uk": "Апекс і стресова зона"
+      },
+      {
+        "id": "ST03.3",
+        "ru": "Плоский, поднятый и опущенный край",
+        "en": "Flat, upturned and downturned profiles",
+        "es": "Perfiles planos, ascendentes y descendentes",
+        "uk": "Плаский, піднятий та опущений край"
+      }
+    ]
+  },
+  {
+    "id": "ST04",
+    "ru": "Техника выравнивания на схемах",
+    "en": "Leveling techniques in diagrams",
+    "es": "Técnicas de nivelación en esquemas",
+    "uk": "Техніка вирівнювання на схемах",
+    "lessons": [
+      {
+        "id": "ST04.1",
+        "ru": "Тонкий слой и движение капли",
+        "en": "The thin layer and bead flow",
+        "es": "La capa fina y el movimiento de la gota",
+        "uk": "Тонкий шар і рух краплі"
+      },
+      {
+        "id": "ST04.2",
+        "ru": "След кисти и влияние наклона",
+        "en": "Brush paths and the effect of tilt",
+        "es": "Recorrido del pincel y efecto de la inclinación",
+        "uk": "Рух пензля та вплив нахилу"
+      }
+    ]
+  },
+  {
+    "id": "ST05",
+    "ru": "Ошибки распределения материала",
+    "en": "Uneven material distribution",
+    "es": "Errores al distribuir el material",
+    "uk": "Помилки розподілу матеріалу",
+    "lessons": [
+      {
+        "id": "ST05.1",
+        "ru": "Недобор, избыток или неровная основа",
+        "en": "Too little product, too much or an uneven base",
+        "es": "Falta de producto, exceso o superficie irregular",
+        "uk": "Замало матеріалу, надлишок чи нерівна основа"
+      },
+      {
+        "id": "ST05.2",
+        "ru": "Ступенька у основания и тяжёлый торец",
+        "en": "A ridge at the base and a bulky tip",
+        "es": "Escalón en la base y exceso en el borde libre",
+        "uk": "Сходинка біля основи й об’ємний торець"
+      }
+    ]
+  },
+  {
+    "id": "ST06",
+    "ru": "Практикум по разбору образцов",
+    "en": "Practice with sample cases",
+    "es": "Análisis de muestras",
+    "uk": "Практикум з аналізу зразків",
+    "lessons": [
+      {
+        "id": "ST06.1",
+        "ru": "Почему одна схема дала два результата",
+        "en": "Why one technique gave two results",
+        "es": "Por qué una técnica dio dos resultados",
+        "uk": "Чому одна схема дала два результати"
+      },
+      {
+        "id": "ST06.2",
+        "ru": "Итоговый разбор двух работ",
+        "en": "Final review of two overlays",
+        "es": "Evaluación final de dos trabajos",
+        "uk": "Підсумковий розбір двох робіт"
+      }
+    ]
+  }
+]

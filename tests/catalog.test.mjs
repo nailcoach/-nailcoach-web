@@ -41,3 +41,21 @@ test("catalog lesson links are unambiguous and gel lessons belong to their modul
     }
   }
 });
+
+test("localized outlines for courses 3 and 4 expose only unique headings", () => {
+  const ids = new Set([...manicure,...gel.flatMap(unit => unit.lessons)].map(l => l.id));
+  for (const [name,prefix,lengths] of [["modeling","MD",[2,2,2,2,2,2,2,2]],["strengthening","ST",[2,3,3,2,2,2]]]) {
+    const outline = read(name+"-outline.json");
+    assert.deepEqual(outline.map(m => m.lessons.length),lengths);
+    for (const [i,m] of outline.entries()) {
+      checkTitle(m,true);
+      assert.equal(m.id,prefix+String(i+1).padStart(2,"0"));
+      for (const [j,lesson] of m.lessons.entries()) {
+        checkTitle(lesson);
+        assert.equal(lesson.id,m.id+"."+(j+1));
+        assert.ok(!ids.has(lesson.id));
+        ids.add(lesson.id);
+      }
+    }
+  }
+});

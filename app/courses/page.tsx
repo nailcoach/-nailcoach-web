@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import Catalog from "./catalog";
 import "./catalog.css";
 
-const title = "Manicure & Gel Polish Courses | Irina Klapsha";
-const description = "Explore the modules and lesson titles for Manicure from A to Z and Gel Polish Application with Irina Klapsha.";
+const title = "Manicure and Nail Technique Courses | Irina Klapsha";
+const description = "Explore the modules and lesson titles for manicure, gel polish application, nail extensions, strengthening and leveling with Irina Klapsha.";
 const cover = `${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/courses/manicure.webp`;
 
 export const metadata: Metadata = {

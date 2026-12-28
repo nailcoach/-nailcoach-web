@@ -3,7 +3,7 @@ import type { SiteLanguageCode } from "../site-language";
 import { program } from "../courses/program";
 import { copy as courseCopy } from "../courses/copy";
 import { completedLessons, progressCopy, type AppProgress } from "../login/progress-copy";
-import { gelLabels, gelTotal, trialTotal, type StudyProgress } from "../login/study-copy";
+import { bookLabels, bookTotals, books, type Book, trialTotal, type StudyProgress } from "../login/study-copy";
 import type { Labels } from "./copy";
 
 const levels = ["unknown", "beginner", "intermediate", "advanced"] as const;
@@ -31,6 +31,8 @@ export type Row = {
   progress?: AppProgress;
   study?: StudyProgress;
   gelStudy?: StudyProgress;
+  modelingStudy?: StudyProgress;
+  strengtheningStudy?: StudyProgress;
   learning: Progress & { updatedAt: number | null };
 };
 type Locale = { lang: SiteLanguageCode; t: Labels };
@@ -116,9 +118,12 @@ export function Profiles({ rows, lang, t, open, disabled }: Locale & {
               {row.study && <span className="admin-study-count">
                 {t.trial} · <strong>{row.study.finished.length} / {trialTotal}</strong>
               </span>}
-              {row.gelStudy && <span className="admin-study-count">
-                {gelLabels[lang].title} · <strong>{row.gelStudy.finished.length} / {gelTotal}</strong>
-              </span>}
+              {books.map(book => {
+                const stats = row[`${book}Study`];
+                return stats && <span key={book} className="admin-study-count">
+                  {bookLabels(book,lang).title} · <strong>{stats.finished.length} / {bookTotals[book]}</strong>
+                </span>;
+              })}
             </span>
             <span className="admin-arrow"><span className="admin-sr">{t.open}</span>
               <svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="m9 5 7 7-7 7"/></svg>
@@ -143,13 +148,13 @@ function ProgressBar({ data, t }: { data: Pick<Progress, "current" | "completed"
 }
 
 function StudyStats({ study, lang, t, course = "trial" }: Locale & {
-  study: StudyProgress; course?: "trial" | "gel";
+  study: StudyProgress; course?: "trial" | Book;
 }) {
   const date = dateFormatter(lang);
   const labels = progressCopy[lang];
-  const title = course === "gel" ? gelLabels[lang].title : t.trialTitle;
-  const lessonCount = course === "gel" ? gelTotal : trialTotal;
-  const label = (id: string) => course === "gel" ? id : lessonLabel(id, lang);
+  const title = course !== "trial" ? bookLabels(course,lang).title : t.trialTitle;
+  const lessonCount = course !== "trial" ? bookTotals[course] : trialTotal;
+  const label = (id: string) => course !== "trial" ? id : lessonLabel(id, lang);
   const sum = (field: "correct" | "questions" | "attempts") =>
     study.lessons.reduce((total, lesson) => total + lesson[field], 0);
   const recent = study.lessons.flatMap(lesson => lesson.history.map(event => ({ ...event, id: lesson.id })))
@@ -167,7 +172,7 @@ function StudyStats({ study, lang, t, course = "trial" }: Locale & {
         {label(study.current)}
         {study.step != null && <span className="admin-unit">{labels.step} {study.step}</span>}
       </dd></div>}
-      {course === "gel" && <div><dt>{t.progress}</dt><dd>
+      {course !== "trial" && <div><dt>{t.progress}</dt><dd>
         {study.finished.length === lessonCount ? t.finished : study.lessons.length ? t.started : t.noRecords}
       </dd></div>}
     </dl>
@@ -292,7 +297,10 @@ function StudentOverview({ row, lang, t, edit }: Locale & { row: Row; edit: () =
       <p className="admin-help">{t.separate}</p>
     </section>
     {row.study && <StudyStats study={row.study} lang={lang} t={t}/>}
-    {row.gelStudy && <StudyStats study={row.gelStudy} lang={lang} t={t} course="gel"/>}
+    {books.map(book => {
+      const stats = row[`${book}Study`];
+      return stats && <StudyStats key={book} study={stats} lang={lang} t={t} course={book}/>;
+    })}
     <section className="admin-course admin-app-progress">
       <h3>{labels.app}</h3>
       {progress && (progress.current || progress.completed.length > 0 || progress.updatedAt) ? <>

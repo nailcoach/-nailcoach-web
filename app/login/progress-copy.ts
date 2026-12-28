@@ -9,6 +9,10 @@ export type StudentProgress = {
   study?: StudyProgress;
   gelAccess?: boolean;
   gelStudy?: StudyProgress;
+  modelingAccess?: boolean;
+  modelingStudy?: StudyProgress;
+  strengtheningAccess?: boolean;
+  strengtheningStudy?: StudyProgress;
   progress?: AppProgress;
   learning?: RecordBase & { level: string };
   devices?: number;

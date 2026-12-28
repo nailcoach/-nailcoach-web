@@ -242,4 +242,11 @@
   border-radius: 12px;
   white-space: nowrap;
 }
-.study-top .study-switch { color: #ffdecd; font-weight: 600; }
+.study-top .study-switch { color: #ffdecd; font-weight: 600; max-width: 100%; }
+.study-switch summary { cursor: pointer; padding: 11px 0; min-height: 44px; }
+.study-switch a { border-top: 1px solid #f4dbce40; }
+.study-reader h1, .study-private h1 { overflow-wrap: anywhere; }
+@media (max-width: 540px) {
+  .study-switch[open] { order: 3; width: 100%; }
+  .study-private > h1 { font-size: clamp(25px, 7.8vw, 32px); }
+}

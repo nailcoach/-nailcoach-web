@@ -7,13 +7,13 @@ import SiteHeader from "../site-header";
 import { Icon } from "../site-icon";
 import { type SiteLanguageCode, useSiteLanguage } from "../site-language";
 import { copy, courseLabels } from "./copy";
-import { gelLabels, gelTotal, trialTotal } from "../login/study-copy";
+import { bookLabels, books, bookNumbers, bookTotals, bookUrl, trialTotal, type Book } from "../login/study-copy";
 import { accountFetch } from "../visit-tracker";
 import { type Course, countLabel, outlines, searchProgram } from "./program";
 
 const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
-const courseIds: Course[] = ["manicure", "gel"];
-const panelIds = { manicure: "curriculum", gel: "curriculum-gel" };
+const courseIds: Course[] = ["manicure", ...books];
+const panelIds = { manicure: "curriculum", gel: "curriculum-gel", modeling: "curriculum-modeling", strengthening: "curriculum-strengthening" };
 type Selection = { course: Course; lessonId?: string };
 
 function Arrow({ direction }: { direction: "up" | "down" | "out" }) {
@@ -32,7 +32,7 @@ const privateLabels = {
 };
 
 function PrivateCourses({ code }: { code: SiteLanguageCode }) {
-  const [access, setAccess] = useState<"none" | "first" | "both">("none");
+  const [access, setAccess] = useState<Book[] | null>(null);
   const panel = useRef<HTMLElement>(null);
   useEffect(() => {
     let pending: AbortController | undefined;
@@ -54,11 +54,11 @@ function PrivateCourses({ code }: { code: SiteLanguageCode }) {
         const user = res.ok ? (await res.json()).user : null;
         if (controller.signal.aborted) return;
         if (user?.verified === true && user.studyAccess === true) {
-          setAccess(user.gelAccess === true ? "both" : "first");
+          setAccess(books.filter(key => user[key + "Access"] === true));
           if (panel.current) panel.current.hidden = false;
-        } else setAccess("none");
+        } else setAccess(null);
       } catch {
-        if (controller === pending) setAccess("none");
+        if (controller === pending) setAccess(null);
       } finally {
         window.clearTimeout(timeout);
       }
@@ -84,12 +84,14 @@ function PrivateCourses({ code }: { code: SiteLanguageCode }) {
   }, []);
 
   const t = privateLabels[code];
-  if (access === "none") return (
+  if (!access) return (
     <Link href="/login/" prefetch={false} className="catalog-account">{t.account} <Arrow direction="out" /></Link>
   );
   const lessons = [
-    { title: copy[code].title + " " + copy[code].subtitle, url: "/study/", count: trialTotal },
-    ...(access === "both" ? [{ title: gelLabels[code].title, url: "/study/?course=gel", count: gelTotal }] : []),
+    { number: 1, title: copy[code].title + " " + copy[code].subtitle, url: "/study/", count: trialTotal },
+    ...access.map(key => ({
+      number: bookNumbers[key], title: bookLabels(key, code).title, url: bookUrl(key), count: bookTotals[key],
+    })),
   ];
   return (
     <nav ref={panel} className="catalog-private" aria-label={t.heading}>
@@ -97,9 +99,9 @@ function PrivateCourses({ code }: { code: SiteLanguageCode }) {
         <strong>{t.heading}</strong>
         <span>{t.access} · RU</span>
       </div>
-      {lessons.map((item, index) => (
+      {lessons.map((item) => (
         <a key={item.url} href={basePath + item.url}>
-          <span className="catalog-private-index" aria-hidden="true">0{index + 1}</span>
+          <span className="catalog-private-index" aria-hidden="true">0{item.number}</span>
           <span>{item.title}<small>{countLabel(code, "lesson", item.count)}</small></span>
           <Arrow direction="out" />
         </a>
@@ -135,7 +137,7 @@ function Curriculum({ code, selection, close }: {
   const { course, lessonId = "" } = selection;
   const labels = copy[code];
   const extra = courseLabels[code];
-  const name = course === "gel" ? gelLabels[code].title : labels.title + " " + labels.subtitle;
+  const name = course !== "manicure" ? bookLabels(course, code).title : labels.title + " " + labels.subtitle;
   const unitIds = outlines[course].map(unit => unit.id);
   const searchBox = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState(lessonId);
@@ -203,7 +205,7 @@ function Curriculum({ code, selection, close }: {
           </button>
         )}
       </div>
-      {results.length === 0 && <p className="catalog-empty">{course === "gel" ? extra.gel.none : labels.none}</p>}
+      {results.length === 0 && <p className="catalog-empty">{course !== "manicure" ? extra[course].none : labels.none}</p>}
       {results.map((unit) => {
         const isOpen = open.includes(unit.id);
         const listId = "lessons-" + unit.id;
@@ -270,13 +272,13 @@ export default function Catalog() {
       <h1 className="catalog-sr">{extra.catalog}</h1>
       {courseIds.map((course) => {
         const first = course === "manicure";
-        const info = first ? labels : extra.gel;
+        const info = first ? labels : extra[course];
         const panel = panelIds[course];
         const active = selection?.course === course;
-        const photo = first ? "manicure" : "gel-polish";
+        const photo = course === "gel" ? "gel-polish" : course;
         return (
           <article key={course} aria-labelledby={"title-" + course}>
-            <div className="catalog-hero" id={first ? "course-top" : "gel-polish"} tabIndex={-1}>
+            <div className="catalog-hero" id={first ? "course-top" : photo} tabIndex={-1}>
               <div className="catalog-art">
                 <Image src={basePath + "/courses/" + photo + ".webp"} fill alt=""
                   sizes="(max-width: 680px) 100vw, 72vw" unoptimized priority={first} />

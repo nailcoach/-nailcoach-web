@@ -13,7 +13,7 @@ import lessons from "../courses/lessons.json";
 import { copy } from "./copy";
 import ProgressPanel from "./progress-panel";
 import { progressCopy, type StudentProgress } from "./progress-copy";
-import { gelLabels, gelTotal, studyCopy, trialTotal, type StudyProgress } from "./study-copy";
+import { bookLabels, books, bookTotals, bookUrl, type Book, studyCopy, trialTotal, type StudyProgress } from "./study-copy";
 
 const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 const guestKey = "nailcoach:guest-bookmarks";
@@ -472,10 +472,10 @@ function Settings({ user, renamed, deleted, ...controls }: Controls & {
   );
 }
 
-function StudyInvitation({ lang, study, gel = false }: { lang: SiteLanguageCode; study?: StudyProgress; gel?: boolean }) {
-  const heading = gel ? "account-gel-title" : "account-study-title";
-  const total = gel ? gelTotal : trialTotal;
-  const second = gelLabels[lang];
+function StudyInvitation({ lang, study, book }: { lang: SiteLanguageCode; study?: StudyProgress; book?: Book }) {
+  const heading = book ? "account-" + book + "-title" : "account-study-title";
+  const total = book ? bookTotals[book] : trialTotal;
+  const detail = book ? bookLabels(book, lang) : null;
   const course = courses[lang];
   const t = studyCopy[lang];
   const labels = progressCopy[lang];
@@ -488,9 +488,9 @@ function StudyInvitation({ lang, study, gel = false }: { lang: SiteLanguageCode;
       </svg>
       {t.title}
     </div>
-    <h2 id={heading}>{gel ? <>{second.prefix} · <em>{second.title}</em></>
+    <h2 id={heading}>{detail ? <>{detail.prefix} · <em>{detail.title}</em></>
       : <>{course.title} <em>{course.subtitle}</em></>}</h2>
-    <p>{gel ? second.language : t.language}</p>
+    <p>{detail?.language ?? t.language}</p>
     <div className="account-study-meter">
       <span>{labels.total}</span>
       <strong className="account-study-count">{done} / {total}</strong>
@@ -500,10 +500,10 @@ function StudyInvitation({ lang, study, gel = false }: { lang: SiteLanguageCode;
         <span key={index} className={index < done ? "done" : undefined}/>)}
     </div>
     {study?.current && <p className="account-study-current">
-      {labels.current} · {study.current}{!gel && <> · {topics.get(study.current)?.[lang]}</>}
+      {labels.current} · {study.current}{!book && <> · {topics.get(study.current)?.[lang]}</>}
       {study.step != null && <> · {labels.step} {study.step}</>}
     </p>}
-    <a className="account-study-open" href={basePath + (gel ? "/study/?course=gel" : "/study/")}>
+    <a className="account-study-open" href={basePath + (book ? bookUrl(book) : "/study/")}>
       {done === total ? t.revisit : study?.current || done ? t.resume : t.open}
       <span aria-hidden="true">→</span>
     </a>
@@ -741,7 +741,8 @@ export default function Account() {
                 </Link>}
                 {user?.verified && user.studyAccess === true && <>
                   <StudyInvitation lang={code} study={user.study}/>
-                  {user.gelAccess === true && <StudyInvitation lang={code} study={user.gelStudy} gel/>}
+                  {books.map(book => user[`${book}Access`] === true &&
+                    <StudyInvitation key={book} lang={code} study={user[`${book}Study`]} book={book}/>)}
                 </>}
                 {user && !complete(user) && <NameEditor {...controls} key={"profile-" + user.number} user={user} updated={renamed} />}
                 {user?.email && !user.verified && (mail

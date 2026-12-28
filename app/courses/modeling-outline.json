@@ -1,0 +1,186 @@
+[
+  {
+    "id": "MD01",
+    "ru": "Как читать форму ногтя",
+    "en": "Reading nail shape",
+    "es": "Cómo observar la forma de la uña",
+    "uk": "Як аналізувати форму нігтя",
+    "lessons": [
+      {
+        "id": "MD01.1",
+        "ru": "Силуэт сверху и направление роста сбоку",
+        "en": "Top view and growth direction in profile",
+        "es": "Contorno desde arriba y dirección de crecimiento de perfil",
+        "uk": "Контур зверху й напрямок росту збоку"
+      },
+      {
+        "id": "MD01.2",
+        "ru": "Апекс, продольная и поперечная арки",
+        "en": "Apex, longitudinal arch and C-curve",
+        "es": "Ápice, arco longitudinal y curva C",
+        "uk": "Апекс, поздовжня та поперечна арки"
+      }
+    ]
+  },
+  {
+    "id": "MD02",
+    "ru": "Гель и полигель",
+    "en": "Gel and polygel",
+    "es": "Gel y polygel",
+    "uk": "Гель і полігель",
+    "lessons": [
+      {
+        "id": "MD02.1",
+        "ru": "Что делает конструирующий гель",
+        "en": "What builder gel does",
+        "es": "Para qué sirve el gel constructor",
+        "uk": "Для чого потрібен моделювальний гель"
+      },
+      {
+        "id": "MD02.2",
+        "ru": "Как ведёт себя полигель",
+        "en": "How polygel behaves",
+        "es": "Cómo se comporta el polygel",
+        "uk": "Як поводиться полігель"
+      }
+    ]
+  },
+  {
+    "id": "MD03",
+    "ru": "Верхние формы",
+    "en": "Dual forms",
+    "es": "Moldes superiores",
+    "uk": "Верхні форми",
+    "lessons": [
+      {
+        "id": "MD03.1",
+        "ru": "Подбор ширины и изгиба",
+        "en": "Choosing width and curvature",
+        "es": "Elección del ancho y la curvatura",
+        "uk": "Вибір ширини та вигину"
+      },
+      {
+        "id": "MD03.2",
+        "ru": "Ось, длина и линия улыбки",
+        "en": "Centerline, length and smile line",
+        "es": "Eje, longitud y línea de sonrisa",
+        "uk": "Вісь, довжина та лінія усмішки"
+      }
+    ]
+  },
+  {
+    "id": "MD04",
+    "ru": "Квадрат",
+    "en": "Square nails",
+    "es": "Forma cuadrada",
+    "uk": "Квадрат",
+    "lessons": [
+      {
+        "id": "MD04.1",
+        "ru": "Боковые линии и свободный край",
+        "en": "Sidewalls and free edge",
+        "es": "Laterales y borde libre",
+        "uk": "Бічні лінії та вільний край"
+      },
+      {
+        "id": "MD04.2",
+        "ru": "Арочный квадрат с торца",
+        "en": "An arched square viewed end-on",
+        "es": "Cuadrado arqueado visto de frente",
+        "uk": "Арочний квадрат із торця"
+      }
+    ]
+  },
+  {
+    "id": "MD05",
+    "ru": "Миндаль",
+    "en": "Almond nails",
+    "es": "Forma almendrada",
+    "uk": "Мигдаль",
+    "lessons": [
+      {
+        "id": "MD05.1",
+        "ru": "Плавное сужение и центр кончика",
+        "en": "Gradual taper and a centered tip",
+        "es": "Estrechamiento gradual y punta centrada",
+        "uk": "Плавне звуження та центр кінчика"
+      },
+      {
+        "id": "MD05.2",
+        "ru": "Классический и современный миндаль",
+        "en": "Classic and modern almond shapes",
+        "es": "Almendra clásica y moderna",
+        "uk": "Класичний і сучасний мигдаль"
+      }
+    ]
+  },
+  {
+    "id": "MD06",
+    "ru": "Пайп",
+    "en": "Pipe nails",
+    "es": "Forma pipe",
+    "uk": "Пайп",
+    "lessons": [
+      {
+        "id": "MD06.1",
+        "ru": "Как отличить пайп от квадрата и миндаля",
+        "en": "Pipe, square or almond?",
+        "es": "Cómo distinguir pipe, cuadrado y almendra",
+        "uk": "Як відрізнити пайп від квадрата й мигдалю"
+      },
+      {
+        "id": "MD06.2",
+        "ru": "Ошибки посадки верхней формы для пайпа",
+        "en": "Dual form fit issues on pipe nails",
+        "es": "Errores de ajuste del molde superior en la forma pipe",
+        "uk": "Помилки посадки верхньої форми для пайпа"
+      }
+    ]
+  },
+  {
+    "id": "MD07",
+    "ru": "Стилет",
+    "en": "Stiletto nails",
+    "es": "Forma estileto",
+    "uk": "Стилет",
+    "lessons": [
+      {
+        "id": "MD07.1",
+        "ru": "Острие и центральная ось",
+        "en": "The tip and the centerline",
+        "es": "La punta y el eje central",
+        "uk": "Вістря та центральна вісь"
+      },
+      {
+        "id": "MD07.2",
+        "ru": "Две нижние боковые линии",
+        "en": "Comparing the lower sidewalls",
+        "es": "Comparación de las líneas laterales inferiores",
+        "uk": "Дві нижні бічні лінії"
+      }
+    ]
+  },
+  {
+    "id": "MD08",
+    "ru": "Коррекция и итоговый разбор",
+    "en": "Rebalancing and final case review",
+    "es": "Mantenimiento y análisis de un caso final",
+    "uk": "Корекція та підсумковий розбір",
+    "lessons": [
+      {
+        "id": "MD08.1",
+        "ru": "Что меняется при отрастании",
+        "en": "How growth changes the structure",
+        "es": "Cómo cambia la estructura al crecer la uña",
+        "uk": "Що змінюється під час відростання"
+      },
+      {
+        "id": "MD08.2",
+        "ru": "Промежуточная или сложная коррекция",
+        "en": "Routine fill or structural rebalance?",
+        "es": "¿Relleno de mantenimiento o corrección estructural?",
+        "uk": "Проміжна чи складна корекція"
+      }
+    ]
+  }
+]

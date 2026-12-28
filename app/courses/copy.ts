@@ -65,6 +65,16 @@ export const courseLabels = {
       description: "Explore how base, color and top coats work together. Learn to read product and lamp instructions, spot gaps in coverage and discuss possible causes of lifting.",
       none: "No lessons found. Try a shorter search or a lesson number like GL04.2.",
     },
+    modeling: {
+      level: "Course 03", title: "Nail sculpting", subtitle: "and extensions",
+      description: "Compare gel and polygel, explore how dual forms fit and study the structure of square, almond, pipe and stiletto nails. See how growth changes the balance of an extension and what to look for at a rebalance.",
+      none: "No lessons found. Try a shorter search or a lesson number like MD01.1.",
+    },
+    strengthening: {
+      level: "Course 04", title: "Strengthening", subtitle: "and leveling",
+      description: "Learn when a nail needs strengthening or leveling. Use top, side and end views to see how the product is distributed and spot uneven areas.",
+      none: "No lessons found. Try a shorter search or a lesson number like ST01.1.",
+    },
   },
   ru: {
     catalog: "Курсы", hide: "Скрыть программу",
@@ -72,6 +82,16 @@ export const courseLabels = {
       level: "Курс 02", title: "Покрытие", subtitle: "гель-лаком",
       description: "Вы разберётесь, как сочетаются база, цвет и топ. Научитесь читать инструкции к материалам и лампе, замечать непрокрасы и разбирать возможные причины отслоек.",
       none: "Уроки не найдены. Сократите запрос или введите номер урока, например GL04.2.",
+    },
+    modeling: {
+      level: "Курс 03", title: "Моделирование", subtitle: "и наращивание",
+      description: "Вы сравните гель и полигель, разберёте подбор верхних форм и архитектуру квадрата, миндаля, пайпа и стилета. По примерам проследите, что меняется при отрастании и коррекции.",
+      none: "Уроки не найдены. Сократите запрос или введите номер урока, например MD01.1.",
+    },
+    strengthening: {
+      level: "Курс 04", title: "Укрепление", subtitle: "и выравнивание",
+      description: "Научитесь отличать выравнивание от укрепления. По виду сверху, сбоку и с торца разберёте, как распределён материал и где искать ошибку.",
+      none: "Уроки не найдены. Сократите запрос или введите номер урока, например ST01.1.",
     },
   },
   es: {
@@ -81,6 +101,16 @@ export const courseLabels = {
       description: "Descubre cómo se combinan la base, el color y el top coat. Aprende a interpretar las instrucciones de los productos y la lámpara, detectar zonas sin cubrir y analizar las posibles causas de desprendimiento.",
       none: "No se encontraron lecciones. Prueba con menos palabras o con un número de lección, por ejemplo GL04.2.",
     },
+    modeling: {
+      level: "Curso 03", title: "Esculpido", subtitle: "y extensiones",
+      description: "Compara el gel y el polygel, estudia el ajuste de los moldes duales y la estructura de las formas cuadrada, almendra, pipe y stiletto. Descubre qué cambia con el crecimiento y qué observar en el mantenimiento.",
+      none: "No se encontraron lecciones. Prueba con menos palabras o con un número de lección, por ejemplo MD01.1.",
+    },
+    strengthening: {
+      level: "Curso 04", title: "Refuerzo", subtitle: "y nivelación",
+      description: "Aprende a distinguir el refuerzo de la nivelación. Observa la uña desde arriba, de perfil y de frente para evaluar cómo se distribuye el producto y detectar irregularidades.",
+      none: "No se encontraron lecciones. Prueba con menos palabras o con un número de lección, por ejemplo ST01.1.",
+    },
   },
   uk: {
     catalog: "Курси", hide: "Сховати програму",
@@ -88,6 +118,16 @@ export const courseLabels = {
       level: "Курс 02", title: "Покриття", subtitle: "гель-лаком",
       description: "Ви дізнаєтеся, як поєднуються база, колір і топ. Навчитеся читати інструкції до матеріалів і лампи, помічати непрокриті ділянки та розбирати можливі причини відшарувань.",
       none: "Уроків не знайдено. Скоротіть запит або введіть номер уроку, наприклад GL04.2.",
+    },
+    modeling: {
+      level: "Курс 03", title: "Моделювання", subtitle: "та нарощування",
+      description: "Ви порівняєте гель і полігель, розберете добір верхніх форм та архітектуру квадрата, мигдалю, пайпа та стилета. На прикладах простежите, що змінюється під час відростання та корекції.",
+      none: "Уроків не знайдено. Скоротіть запит або введіть номер уроку, наприклад MD01.1.",
+    },
+    strengthening: {
+      level: "Курс 04", title: "Зміцнення", subtitle: "та вирівнювання",
+      description: "Навчитеся відрізняти вирівнювання від зміцнення. За виглядом зверху, збоку й з торця розберете, як розподілено матеріал і де шукати помилку.",
+      none: "Уроків не знайдено. Скоротіть запит або введіть номер уроку, наприклад ST01.1.",
     },
   },
 };

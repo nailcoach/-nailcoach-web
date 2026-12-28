@@ -144,6 +144,8 @@ export default function ProgressPanel(props: Props) {
         progress: student.progress, learning: student.learning, devices: student.devices,
         studyAccess: student.verified && student.studyAccess === true, study: student.study,
         gelAccess: student.verified && student.gelAccess === true, gelStudy: student.gelStudy,
+        modelingAccess: student.verified && student.modelingAccess === true, modelingStudy: student.modelingStudy,
+        strengtheningAccess: student.verified && student.strengtheningAccess === true, strengtheningStudy: student.strengtheningStudy,
       });
       if (manual) setStatus("refreshed");
     } catch {

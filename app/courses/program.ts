@@ -1,5 +1,7 @@
 import type { SiteLanguageCode } from "../site-language";
 import lessons from "./lessons.json";
+import modeling from "./modeling-outline.json";
+import strengthening from "./strengthening-outline.json";
 import gelOutline from "./gel-outline.json";
 
 // Public outline only. The IDs are the ones students see in the course.
@@ -109,7 +111,7 @@ export const program = modules.map((unit) => ({
   lessons: lessons.filter((lesson) => lesson.id.startsWith(unit.id + ".")),
 }));
 
-export const outlines = { manicure: program, gel: gelOutline };
+export const outlines = { manicure: program, gel: gelOutline, modeling, strengthening };
 export type Course = keyof typeof outlines;
 
 function normalize(value: string) {

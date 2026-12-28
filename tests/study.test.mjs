@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { randomBytes, randomUUID } from "node:crypto";
+import { createCipheriv, createHash, randomBytes, randomUUID } from "node:crypto";
 import test from "node:test";
 import { brotliCompressSync, gzipSync } from "node:zlib";
 import { BlobPreconditionFailedError } from "@vercel/blob";
 import { digest, session, studentFile } from "../server/account-session.mjs";
 import { emailId } from "../server/student-password.mjs";
-import { decodeGelPacket, decodePacket, provisionRoster, studyAccess, validStudyLessons } from "../server/study-access.mjs";
+import { books, openBook, privateBooks } from "../server/study-books.mjs";
+import { decodeBook, decodeGelPacket, decodePacket, provisionRoster, studyAccess, validStudyLessons } from "../server/study-access.mjs";
 import { createStudyHandler, studyFields } from "../server/student-study.mjs";
 import { createAccountHandler } from "../server/student-account.mjs";
 
@@ -302,9 +303,9 @@ test("four tasks require separate drafts, checklists and reviews before completi
   assert.doesNotMatch(JSON.stringify(overview),/Edited|ЯЯ|practiceId|practices/);
 });
 
-function courseTwo() {
-  const modules = [3,3,2,2,2,2,2,4,3].map((size,i) => {
-    const id = "GL0" + (i+1);
+function courseTwo(prefix="GL", lengths=[3,3,2,2,2,2,2,4,3]) {
+  const modules = lengths.map((size,i) => {
+    const id = prefix + "0" + (i+1);
     return {id,title:"Group",outcome:"Outcome",lessonIds:Array.from({length:size},(_,j) => id+"."+(j+1))};
   });
   const ids = modules.flatMap(m => m.lessonIds);
@@ -406,4 +407,89 @@ test("catalog links follow the pinned roster and never return personal data or l
   rows.get(studentFile(owner.id)).value.sessions = [];
   assert.deepEqual(await view(pupil),{user:null});
   assert.deepEqual(await view(owner),{user:null});
+});
+
+test("closed study books require the right course, key, structure and authenticated contents", () => {
+  const key = randomBytes(32);
+  for (const course of ["modeling","strengthening"]) {
+    const {prefix,lengths} = books[course];
+    const book = courseTwo(prefix,lengths);
+    const iv = randomBytes(12);
+    const cipher = createCipheriv("aes-256-gcm",key,iv);
+    cipher.setAAD(Buffer.from("ncai-study-v1/"+course));
+    const body = Buffer.concat([cipher.update(brotliCompressSync(JSON.stringify(book))),cipher.final()]);
+    const data = Buffer.concat([iv,cipher.getAuthTag(),body]);
+    const open = (id=course,secret=key) => openBook(id,secret.toString("base64"),data.toString("base64"));
+    assert.deepEqual(decodeBook(course,open()),book);
+    assert.equal(decodeBook("gel",open()),null);
+    assert.equal(open("gel"),null);
+    assert.equal(open(course,randomBytes(32)),null);
+    data[data.length-1] ^= 1;
+    assert.equal(open(),null);
+  }
+});
+
+test("courses 3 and 4 share the two existing members but never answers or progress", async () => {
+  const {owner,pupil,other,rows,pin,packet,request} = await fixture();
+  const read = (key,person,body) => request(person,body,{},undefined,undefined,"?course="+key);
+  assert.ok(await pin());
+  assert.equal((await read("modeling",owner)).status,403);
+  for (const [key,{prefix,lengths}] of Object.entries(books)) packet[key] = courseTwo(prefix,lengths);
+  assert.deepEqual((await request(pupil)).data.available,["gel","modeling","strengthening"]);
+  for (const bad of ["__proto__","constructor","modeling&course=gel","other",""])
+    assert.equal((await read(bad,owner)).status,400);
+  for (const [key,num] of [["modeling",16],["strengthening",14]]) {
+    assert.equal((await read(key,null)).status,401);
+    assert.equal((await read(key,other)).status,403);
+    assert.equal((await read(key,pupil)).data.lessons.length,num);
+    const lesson = packet[key].lessons[0].id;
+    const body = {number:owner.number,lesson,action:"open"};
+    const response = (await read(key,owner,body)).data;
+    assert.doesNotMatch(JSON.stringify(response),/correctAnswer|exampleAnswer|Test solution/);
+    for (const otherKey of Object.keys(books).filter(name => name !== key))
+      assert.equal((await read(otherKey,owner,body)).status,400);
+    assert.deepEqual((await read(key,pupil)).data.records,{});
+    assert.ok((await read(key,owner)).data.records[lesson]);
+  }
+  assert.deepEqual((await request(owner)).data.records,{});
+  assert.deepEqual((await read("gel",owner)).data.records,{});
+  const fields = studyFields(rows.get(studentFile(owner.id)).value);
+  assert.deepEqual(Object.keys(fields).sort(),["modelingStudy","strengtheningStudy"]);
+  assert.doesNotMatch(JSON.stringify(fields),/Test prompt|Reading|Example/);
+  rows.get(studentFile(owner.id)).value.verified = false;
+  assert.equal((await read("strengthening",owner)).status,403);
+});
+
+test("private releases load after access checks, retry on failure and cache only the lesson text", async () => {
+  const {owner,pupil,other,store,pin,packet,request} = await fixture();
+  const key = randomBytes(32);
+  const sealed = {};
+  for (const course of ["modeling","strengthening"]) {
+    const {prefix,lengths} = books[course];
+    const iv = randomBytes(12);
+    const cipher = createCipheriv("aes-256-gcm",key,iv);
+    cipher.setAAD(Buffer.from("ncai-study-v1/"+course));
+    const body = Buffer.concat([cipher.update(brotliCompressSync(JSON.stringify(courseTwo(prefix,lengths)))),cipher.final()]);
+    sealed[course] = Buffer.concat([iv,cipher.getAuthTag(),body]).toString("base64");
+  }
+  const data = JSON.stringify(sealed);
+  const revision = createHash("sha256").update(data).digest("hex");
+  assert.ok(await pin());
+  Object.assign(packet,privateBooks(key.toString("base64"),decodeBook,revision));
+  const read = store.read.bind(store);
+  let counter = 0;
+  store.read = async (path,...args) => {
+    if (path !== "configuration/v1/study-books/"+revision+".json") return read(path,...args);
+    counter++;
+    return {value:{data:counter === 1 ? "invalid" : data}};
+  };
+  const view = (member,course="modeling") => request(member,undefined,{},undefined,undefined,"?course="+course);
+  assert.equal((await view(null)).status,401);
+  assert.equal((await view(other)).status,403);
+  assert.equal(counter,0);
+  assert.equal((await view(owner)).status,503);
+  assert.equal((await view(owner)).data.lessons.length,16);
+  assert.equal((await view(pupil,"strengthening")).data.lessons.length,14);
+  assert.equal((await view(other)).status,403);
+  assert.equal(counter,2);
 });

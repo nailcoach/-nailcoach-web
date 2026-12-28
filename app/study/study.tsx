@@ -5,11 +5,11 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import SiteHeader from "../site-header";
 import { useSiteLanguage } from "../site-language";
 import { copy as courses } from "../courses/copy";
-import { gelLabels } from "../login/study-copy";
+import { bookLabels, books, bookUrl } from "../login/study-copy";
 import { copy, type Labels } from "./copy";
 import { StudySession, type Lesson, type Progress } from "./session";
 
-type Reader = { gel?: (typeof gelLabels)["ru"]; locked: boolean; t: Labels; lesson: Lesson; progress: Progress; session: StudySession; disabled: boolean };
+type Reader = { detail?: ReturnType<typeof bookLabels>; locked: boolean; t: Labels; lesson: Lesson; progress: Progress; session: StudySession; disabled: boolean };
 function Items({ items }: { items: string[] }) {
   return <ul lang="ru">{items.map((item,i) => <li key={i}>{item}</li>)}</ul>;
 }
@@ -100,19 +100,19 @@ function Block(props: Reader) {
         onChange={event => session.edit(practiceId,{ checks:event.target.checked ? [...draft.checks,i] : draft.checks.filter(n=>n!==i) })}/>
       <span>{item}</span>
     </label>)}
-    {!props.gel && <><h3>{t.criteria}</h3><Items items={block.completionCriteria}/></>}
+    {!props.detail && <><h3>{t.criteria}</h3><Items items={block.completionCriteria}/></>}
     {!locked && <button className="study-button study-small" disabled={disabled} onClick={() => session.save()}>{t.save}</button>}
   </section>;
   return <section className="study-review" data-practice-id={practiceId}>
     {taskLabel && <p className="study-note">{taskLabel}</p>}
     <h2>{t.aiFeedback}</h2>
     <p className="study-box">{t.manual}</p>
-    {props.gel && !progress.exampleAnswer && <p className="study-note">{props.gel.first}</p>}
+    {props.detail && !progress.exampleAnswer && <p className="study-note">{props.detail.first}</p>}
     {draft.practice.trim() && <>
       <h3>{t.yourWork}</h3>
       <p className="study-text" dir="auto">{draft.practice}</p>
-      {progress.exampleAnswer && props.gel && <div className="study-box">
-        <h3>{props.gel.example}</h3>
+      {progress.exampleAnswer && props.detail && <div className="study-box">
+        <h3>{props.detail.example}</h3>
         <p lang="ru">{progress.exampleAnswer}</p>
       </div>}
     </>}
@@ -121,7 +121,7 @@ function Block(props: Reader) {
     <Items items={block.criteria}/>
     <ol lang="ru">{Object.values(block.resultFormat).map((item,i) => <li key={i}>{item}</li>)}</ol>
     <label className="study-check">
-      <input type="checkbox" disabled={locked || (!!props.gel && !progress.exampleAnswer)} checked={draft.reviewed} onChange={event => session.edit(practiceId,{ reviewed:event.target.checked })}/>
+      <input type="checkbox" disabled={locked || (!!props.detail && !progress.exampleAnswer)} checked={draft.reviewed} onChange={event => session.edit(practiceId,{ reviewed:event.target.checked })}/>
       <span>{t.reviewed}</span>
     </label>
   </section>;
@@ -134,8 +134,9 @@ export default function Study() {
   const [session] = useState(() => new StudySession());
   const { state, library, lesson, error, busy, moving, dirty } = useSyncExternalStore(session.subscribe, session.get, session.get);
   useEffect(() => session.attach(), [session]);
-  const gel = library?.course === "gel" ? gelLabels[code] : undefined;
-  const otherUrl = (process.env.NEXT_PUBLIC_BASE_PATH ?? "") + (gel ? "/study/" : "/study/?course=gel");
+  const detail = library?.course ? bookLabels(library.course, code) : undefined;
+  const base = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
+  const available = library?.available ?? (library?.gelAvailable ? ["gel"] : []);
   const progress = lesson && library?.records[lesson.id];
   const step = progress?.step ?? 0;
   const next = library && lesson && library.lessons[library.lessons.findIndex(l => l.id === lesson.id)+1];
@@ -156,9 +157,12 @@ export default function Study() {
         <div className="study-top">
           {lesson ? <button className="study-back" disabled={disabled} onClick={session.back}>← {t.all}</button>
             : <Link href="/login">← {t.account}</Link>}
-          {!lesson && (gel || library.gelAvailable) && <a className="study-switch" href={otherUrl}>
-            {gel ? [course.title,course.subtitle].join(" ") : gelLabels[code].title} →
-          </a>}
+          {!lesson && (detail || available.length > 0) && <details className="study-switch">
+            <summary>{({ru:"Мои курсы",uk:"Мої курси",en:"My courses",es:"Mis cursos"})[code]}</summary>
+            {detail && <a href={base + "/study/"}>{course.title} {course.subtitle} →</a>}
+            {books.filter(key => key !== library.course && available.includes(key)).map(key =>
+              <a key={key} href={base + bookUrl(key)}>{bookLabels(key,code).title} →</a>)}
+          </details>}
           <span>{t.access}</span>
         </div>
         {error && <div className="study-error" role="alert">
@@ -168,7 +172,7 @@ export default function Study() {
           </button>
         </div>}
         {lesson && progress ? <section className="study-reader" data-lesson={lesson.id} data-step={step}>
-          <p className="study-meta">{gel?.prefix ?? lesson.moduleId} · {lesson.id}
+          <p className="study-meta">{detail?.prefix ?? lesson.moduleId} · {lesson.id}
             {lesson.estimatedMinutes != null && <> · {lesson.estimatedMinutes} {t.min}</>}</p>
           <h1 tabIndex={-1} lang="ru">{lesson.title}</h1>
           <article className="study-card">
@@ -184,7 +188,7 @@ export default function Study() {
             <progress aria-label={t.step} value={step+1} max={lesson.blocks.length+1}/>
             {progress.finishedAt && <p className="study-readonly">✓ {t.readOnly}</p>}
             {step === 0 && <p className="study-objective" lang="ru">{lesson.objective}</p>}
-            <Block key={step} gel={gel} locked={locked} lesson={lesson} progress={progress} t={t} session={session} disabled={disabled}/>
+            <Block key={step} detail={detail} locked={locked} lesson={lesson} progress={progress} t={t} session={session} disabled={disabled}/>
             <nav className="study-navigation" aria-label={t.step}>
               <button className="study-previous study-button study-light" disabled={disabled || !step} onClick={() => session.save(step-1)}>← {t.previous}</button>
               {step < lesson.blocks.length ?
@@ -195,10 +199,10 @@ export default function Study() {
             </nav>
           </article>
         </section> : <>
-          <p className="study-meta">{gel?.prefix ?? [course.title,course.subtitle].join(" ")}</p>
-          <h1 tabIndex={-1}>{gel?.title ?? t.title}</h1>
+          <p className="study-meta">{detail?.prefix ?? [course.title,course.subtitle].join(" ")}</p>
+          <h1 tabIndex={-1}>{detail?.title ?? t.title}</h1>
           <div className="study-total">
-            <span>{gel?.language ?? t.language}</span>
+            <span>{detail?.language ?? t.language}</span>
             <span>{t.trial} · <strong>{library.lessons.filter(l => library.records[l.id]?.finishedAt).length} / {library.lessons.length}</strong></span>
           </div>
           <ol className="study-list">{library.lessons.map(item => {
@@ -215,7 +219,7 @@ export default function Study() {
                   <span className="study-list-title" lang="ru">{item.title}</span>
                   <span className="study-note">
                     {item.estimatedMinutes != null && <>{item.moduleId} · {item.estimatedMinutes} {t.min}</>}
-                    {record && !record.finishedAt && <>{!gel && " · "}{t.step} {record.step+1} {t.of} {item.steps+1}</>}
+                    {record && !record.finishedAt && <>{item.estimatedMinutes != null && " · "}{t.step} {record.step+1} {t.of} {item.steps+1}</>}
                   </span>
                 </span>
                 <span className="study-list-link">{record?.finishedAt ? "✓ "+t.revisit : record ? t.started : t.start} →</span>
