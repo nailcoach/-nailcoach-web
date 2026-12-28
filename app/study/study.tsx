@@ -7,6 +7,8 @@ import { useSiteLanguage } from "../site-language";
 import { copy as courses } from "../courses/copy";
 import { bookLabels, books, bookUrl } from "../login/study-copy";
 import { copy, type Labels } from "./copy";
+import { practiceLabels, PracticeReview } from "./practice-review";
+import { resumeLesson, reviewCount } from "./recall";
 import { StudySession, type Lesson, type Progress } from "./session";
 
 type Reader = { detail?: ReturnType<typeof bookLabels>; locked: boolean; t: Labels; lesson: Lesson; progress: Progress; session: StudySession; disabled: boolean };
@@ -138,6 +140,7 @@ export default function Study() {
   const base = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
   const available = library?.available ?? (library?.gelAvailable ? ["gel"] : []);
   const progress = lesson && library?.records[lesson.id];
+  const resume = library && !lesson ? resumeLesson(library.lessons, library.records) : undefined;
   const step = progress?.step ?? 0;
   const next = library && lesson && library.lessons[library.lessons.findIndex(l => l.id === lesson.id)+1];
   const disabled = busy || error === "conflict";
@@ -188,6 +191,7 @@ export default function Study() {
             <progress aria-label={t.step} value={step+1} max={lesson.blocks.length+1}/>
             {progress.finishedAt && <p className="study-readonly">✓ {t.readOnly}</p>}
             {step === 0 && <p className="study-objective" lang="ru">{lesson.objective}</p>}
+            <PracticeReview key={lesson.id} code={code} lesson={lesson} progress={progress} disabled={disabled || !!dirty || !!error}/>
             <Block key={step} detail={detail} locked={locked} lesson={lesson} progress={progress} t={t} session={session} disabled={disabled}/>
             <nav className="study-navigation" aria-label={t.step}>
               <button className="study-previous study-button study-light" disabled={disabled || !step} onClick={() => session.save(step-1)}>← {t.previous}</button>
@@ -205,8 +209,15 @@ export default function Study() {
             <span>{detail?.language ?? t.language}</span>
             <span>{t.trial} · <strong>{library.lessons.filter(l => library.records[l.id]?.finishedAt).length} / {library.lessons.length}</strong></span>
           </div>
+          {resume && <button className="study-resume" disabled={disabled} data-resume-lesson={resume.id}
+            onClick={() => session.open(resume.id)}>
+            <span><strong>{practiceLabels[code].resume} · {resume.id}</strong>
+              <span lang="ru">{resume.title}</span></span>
+            <span>{t.step} {library.records[resume.id].step + 1} {t.of} {resume.steps + 1} →</span>
+          </button>}
           <ol className="study-list">{library.lessons.map(item => {
             const record = library.records[item.id];
+            const count = reviewCount(record);
             const group = library.modules?.find(m => m.lessonIds[0] === item.id);
             return <li key={item.id}>
               {group && <div className="study-group" lang="ru">
@@ -221,6 +232,7 @@ export default function Study() {
                     {item.estimatedMinutes != null && <>{item.moduleId} · {item.estimatedMinutes} {t.min}</>}
                     {record && !record.finishedAt && <>{item.estimatedMinutes != null && " · "}{t.step} {record.step+1} {t.of} {item.steps+1}</>}
                   </span>
+                  {count > 0 && <span className="study-repeat-count" data-review-count={count}>↻ {practiceLabels[code].ready} · {count}</span>}
                 </span>
                 <span className="study-list-link">{record?.finishedAt ? "✓ "+t.revisit : record ? t.started : t.start} →</span>
               </button>
