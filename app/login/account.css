@@ -390,3 +390,60 @@
   color: #3a2d2b;
   margin-top: 10px;
 }
+
+.account-study {
+  margin-block: 20px 24px;
+  padding: clamp(18px, 2.2vw, 28px);
+  border-radius: 20px;
+  background: radial-gradient(ellipse at top right, #91465c 0%, transparent 65%), linear-gradient(125deg, #301b23, #612d40);
+  color: #fff8f4;
+  overflow-wrap: anywhere;
+}
+.account-study-label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: #f3d4c6;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .05em;
+  line-height: 1.45;
+  text-transform: uppercase;
+}
+.account-study-label svg { flex: none; }
+.account-study h2 { font-size: clamp(26px, 2.4vw, 36px); margin: 12px 0 7px; }
+.account-study h2 em { color: #ffdfd3; font-weight: 400; }
+.account-study p { color: #fff8f4; font-size: 14px; line-height: 1.5; }
+.account-study-meter {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  margin-top: 18px;
+  gap: 4px 12px;
+  color: #f7dcd2;
+  font-size: 13px;
+}
+.account-study-count { font-size: 16px; color: white; white-space: nowrap; }
+.account-study-track { margin-top: 8px; display: flex; gap: 5px; }
+.account-study-track span { flex: 1; height: 5px; border-radius: 8px; background: #ffffff40; }
+.account-study-track .done { background: #ffd8c6; }
+.account-study-current { margin-top: 12px; }
+.account-study .account-study-open {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 18px;
+  padding: 9px 16px;
+  min-height: 46px;
+  border-radius: 32px;
+  background: #ffede4;
+  color: #55233a;
+  font-weight: 650;
+  text-align: center;
+}
+.account-study .account-study-open span { font-size: 20px; line-height: 1; }
+.account-study .account-study-open:hover { background: #fffaf7; text-decoration: none; }
+.account-study .account-study-open:focus-visible { outline-color: white; }
+.account-study .account-study-note { margin-top: 12px; font-size: 12px; color: #f0d8d3; }

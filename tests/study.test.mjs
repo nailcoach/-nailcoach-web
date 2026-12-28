@@ -1,0 +1,190 @@
+import assert from "node:assert/strict";
+import { randomBytes, randomUUID } from "node:crypto";
+import test from "node:test";
+import { gzipSync } from "node:zlib";
+import { BlobPreconditionFailedError } from "@vercel/blob";
+import { digest, session, studentFile } from "../server/account-session.mjs";
+import { emailId } from "../server/student-password.mjs";
+import { decodePacket, provisionRoster, studyAccess } from "../server/study-access.mjs";
+import { createStudyHandler, studyFields } from "../server/student-study.mjs";
+
+const origin = "https://school.example";
+const email = "owner@example.org";
+const roster = "configuration/v1/study-roster-p1.json";
+const opaque = () => randomBytes(32).toString("base64url");
+
+// Synthetic fixtures only. No real material, classroom roster or keys.
+const quiz = {
+  type:"question", question:"Test prompt", answerFormat:"singleChoice",
+  options:[{id:"x",text:"One"},{id:"y",text:"Two"}], correctAnswer:"y", explanation:"Test solution",
+};
+function packetFor(a,b) {
+  return { ownerNumber:a.number, partnerNumbers:[b.number],
+    lessons:["00.1","00.2","01.1","02.2","04.2","04.4"].map((id,i) => ({
+      id, title:"Test "+i, objective:"Test objective", reinforcement:{keyPoints:["Sample"]},
+      blocks:[
+        ...Array([3,4,4,4,4,4][i]).fill({type:"text",text:"Test reading"}),
+        ...Array([2,2,3,3,3,4][i]).fill(quiz),
+        {type:"practice",checklist:["Check"]},{type:"aiFeedback",criteria:["Test"]},
+      ].map((block,j) => ({...block,id:id+"-"+j})),
+    })) };
+}
+
+async function fixture() {
+  const rows = new Map();
+  const store = {
+    async read(path) { return structuredClone(rows.get(path)) ?? null; },
+    async write(path, value, etag) {
+      if (rows.get(path)?.etag !== etag) throw new BlobPreconditionFailedError();
+      rows.set(path, {value:structuredClone(value),etag:randomUUID()});
+    },
+    async list({prefix}) {
+      const files = [...rows.keys()].filter(k => k.startsWith(prefix));
+      return { blobs:files.map(pathname => ({pathname})),hasMore:false };
+    },
+  };
+  const secret = randomBytes(48).toString("base64url");
+  await store.write("configuration/v1/password-lookup.json",{secret});
+  async function add(id) {
+    const token = opaque();
+    const data = {password:true,verified:true,sessions:[{hash:digest(token),expires:Date.now()+3600000}],
+      bookmarks:["test"], appProgress:{step:4}, learning:{level:3}};
+    await store.write(studentFile(id),data);
+    return { id, number:id.slice(0,8), cookie:session+"="+id+"."+token, row:rows.get(studentFile(id)).value };
+  }
+  const owner = await add(emailId(email,secret));
+  const pupil = await add(opaque());
+  const other = await add(opaque());
+  const packet = packetFor(owner,pupil);
+  const handler = createStudyHandler(origin,store,email,packet);
+  async function request(person,body,headers={},method=body?"POST":"GET",route=handler) {
+    const req = new Request(origin+"/api/study",{method,body:JSON.stringify(body),
+      headers:{cookie:person?.cookie ?? "",origin,"content-type":"application/json",...headers}});
+    const response = await route(req);
+    assert.match(response.headers.get("cache-control"), /no-store/);
+    assert.equal(response.headers.get("vary"),"Cookie");
+    return {status:response.status, data:await response.json()};
+  }
+  const pin = () => provisionRoster(store,email,packet);
+  return {owner,pupil,other,rows,store,pin,packet,request,add};
+}
+
+test("packet validation refuses missing, truncated and invalid question data", async () => {
+  const {packet} = await fixture();
+  const encode = () => gzipSync(JSON.stringify(packet)).toString("base64");
+  assert.deepEqual(decodePacket(encode()),packet);
+  for (const bad of [undefined,"",encode().slice(0,30)]) assert.equal(decodePacket(bad),null);
+  const question = packet.lessons[0].blocks.find(b => b.type==="question");
+  question.correctAnswer = "absent";
+  assert.equal(decodePacket(encode()),null);
+  question.correctAnswer = quiz.correctAnswer;
+  packet.lessons.pop();
+  assert.equal(decodePacket(encode()),null);
+});
+
+test("enrollment pins two verified accounts and never trusts a display number by itself", async () => {
+  const {owner,pupil,store,rows,add,pin,packet,request} = await fixture();
+  assert.equal((await request(owner)).status,403);
+  assert.equal(await provisionRoster(store,"other@example.org",packet),null);
+  pupil.row.verified = false;
+  assert.equal(await pin(),null);
+  pupil.row.verified = true;
+  const collision = await add(pupil.number+opaque().slice(8));
+  assert.equal(await pin(),null);
+  rows.delete(studentFile(collision.id));
+  assert.ok(await pin());
+  assert.deepEqual(rows.get(roster).value,{owner:digest(owner.id),partner:digest(pupil.id)});
+  assert.deepEqual(await pin(),rows.get(roster).value);
+  assert.equal(await studyAccess(store,email,packet,collision.id,collision.row),false);
+  rows.delete(studentFile(pupil.id));
+  const replacement = await add(collision.id);
+  assert.equal(await pin(),null);
+  assert.equal((await request(replacement)).status,403);
+});
+
+test("every request checks membership, session, origin, account binding and verification", async () => {
+  const {owner,pupil,other,store,pin,request} = await fixture();
+  assert.ok(await pin());
+  for (const member of [owner,pupil]) assert.equal((await request(member)).data.lessons.length,6);
+  const open = {action:"open",number:pupil.number,lesson:"00.1"};
+  for (const body of [undefined,open]) {
+    assert.equal((await request(null,body)).status,401);
+    assert.deepEqual(await request(other,body),{status:403,data:{error:"denied"}});
+    assert.equal((await request(owner,body,{origin:"https://elsewhere.example"})).status,403);
+  }
+  assert.equal((await request(owner,open)).status,409);
+  assert.equal((await request(pupil,{...open,number:undefined})).status,409);
+  assert.equal((await request(pupil,{...open,owner:true})).status,400);
+  assert.equal((await request(pupil,{...open,lesson:"other"})).status,400);
+  assert.equal((await request(pupil,open,{"content-type":"text/plain"})).status,403);
+  assert.equal((await request(pupil,undefined,{},"DELETE")).status,405);
+  const off = createStudyHandler(origin,store,email,null);
+  assert.equal((await request(owner,undefined,{},"GET",off)).status,503);
+  pupil.row.verified = false;
+  assert.equal((await request(pupil,open)).status,403);
+  owner.row.sessions = [];
+  assert.equal((await request(owner)).status,401);
+});
+
+test("reader grades each attempt, saves drafts privately and keeps finished results intact", async () => {
+  const {owner,pupil,rows,pin,request} = await fixture();
+  assert.ok(await pin());
+  const act = (action,fields) => request(pupil,{number:pupil.number,lesson:"00.1",action,...fields});
+  const {data:{lesson,record}} = await act("open");
+  assert.ok(!JSON.stringify(lesson).includes("correctAnswer"));
+  assert.ok(!JSON.stringify(lesson).includes(quiz.explanation));
+  const rev = record.revision;
+  assert.equal((await act("finish",{revision:rev})).status,422);
+  const form = {step:5,practice:"Test draft",checks:[0],reviewed:true};
+  assert.equal((await act("save",{revision:rev,...form,checks:[0,0]})).status,400);
+  assert.equal((await act("save",{revision:rev,...form,practice:"a".repeat(4001)})).status,400);
+  let revision = (await act("save",{revision:rev,...form})).data.record.revision;
+  assert.equal((await act("save",{revision:rev,...form,practice:"old"})).status,409);
+  assert.equal((await request(pupil)).data.records["00.1"].practice,form.practice);
+  assert.deepEqual((await request(owner)).data.records,{});
+  for (const q of lesson.blocks.filter(b => b.type==="question")) {
+    for (const option of ["x","y"]) {
+      const {data:{record:r}} = await act("answer",{revision,block:q.id,option});
+      assert.equal(r.answers[q.id].correct,option==="y");
+      assert.equal(r.answers[q.id].explanation,quiz.explanation);
+      revision = r.revision;
+    }
+  }
+  const done = (await act("finish",{revision})).data.record;
+  assert.ok(done.finishedAt);
+  revision = done.revision;
+  assert.equal((await act("save",{...form,practice:"",revision})).status,409);
+  assert.equal((await act("answer",{block:"00.1-3",option:"x",revision})).status,409);
+  const again = (await act("save",{...form,step:0,revision})).data.record;
+  assert.equal(again.finishedAt,done.finishedAt);
+  const student = rows.get(studentFile(pupil.id)).value;
+  const {study} = studyFields(student);
+  assert.deepEqual(study.finished,["00.1"]);
+  assert.equal(study.lessons[0].attempts,4);
+  assert.equal(study.lessons[0].correct,2);
+  assert.equal(JSON.stringify(study).includes(form.practice),false);
+  assert.deepEqual(student.appProgress,{step:4});
+  assert.deepEqual(student.learning,{level:3});
+  assert.deepEqual(student.bookmarks,["test"]);
+});
+
+test("concurrent updates preserve other fields and recheck a revoked session", async () => {
+  const {pupil,store,pin,request,rows} = await fixture();
+  assert.ok(await pin());
+  const open = {action:"open",lesson:"00.1",number:pupil.number};
+  const original = store.write;
+  function conflictOnce(change) {
+    store.write = async path => {
+      store.write = original;
+      const row = rows.get(path);
+      change(row.value);
+      row.etag = randomUUID();
+      throw new BlobPreconditionFailedError();
+    };
+  }
+  conflictOnce(student => student.bookmarks.push("new"));
+  assert.equal((await request(pupil,open)).status,200);
+  assert.deepEqual(rows.get(studentFile(pupil.id)).value.bookmarks,["test","new"]);
+  conflictOnce(student => {student.sessions=[];});
+  assert.equal((await request(pupil,open)).status,401);
+});

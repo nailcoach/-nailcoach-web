@@ -3,6 +3,7 @@ import type { SiteLanguageCode } from "../site-language";
 import { program } from "../courses/program";
 import { copy as courseCopy } from "../courses/copy";
 import { completedLessons, progressCopy, type AppProgress } from "../login/progress-copy";
+import { trialTotal, type StudyProgress } from "../login/study-copy";
 import type { Labels } from "./copy";
 
 const levels = ["unknown", "beginner", "intermediate", "advanced"] as const;
@@ -28,6 +29,7 @@ export type Row = {
   savedCount: number;
   saved: string[];
   progress?: AppProgress;
+  study?: StudyProgress;
   learning: Progress & { updatedAt: number | null };
 };
 type Locale = { lang: SiteLanguageCode; t: Labels };
@@ -110,6 +112,9 @@ export function Profiles({ rows, lang, t, open, disabled }: Locale & {
                 <progress value={count} max={total} aria-label={t.completed}/>
                 <span>{count} / {total}</span>
               </span>
+              {row.study && <span className="admin-study-count">
+                {t.trial} · <strong>{row.study.finished.length} / {trialTotal}</strong>
+              </span>}
             </span>
             <span className="admin-arrow"><span className="admin-sr">{t.open}</span>
               <svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="m9 5 7 7-7 7"/></svg>
@@ -131,6 +136,52 @@ function ProgressBar({ data, t }: { data: Pick<Progress, "current" | "completed"
     <div aria-live="polite"><strong>{stage(data, t)}</strong><span>{count} / {total}</span></div>
     <progress aria-label={t.completed} value={count} max={total}/>
   </div>;
+}
+
+function StudyStats({ study, lang, t }: Locale & { study: StudyProgress }) {
+  const date = dateFormatter(lang);
+  const labels = progressCopy[lang];
+  const sum = (field: "correct" | "questions" | "attempts") =>
+    study.lessons.reduce((total, lesson) => total + lesson[field], 0);
+  const recent = study.lessons.flatMap(lesson => lesson.history.map(event => ({ ...event, id: lesson.id })))
+    .sort((a, b) => b.at - a.at).slice(0, 8);
+  const actions = { open: t.trialOpen, finish: t.trialFinish, review: t.trialReview };
+  return <section className="admin-course admin-study" aria-label={t.trialTitle}>
+    <h3>{t.trialTitle}</h3>
+    <div className="admin-progress">
+      <div><strong>{t.completed}</strong><span>{study.finished.length} / {trialTotal}</span></div>
+      <progress aria-label={t.completed} value={study.finished.length} max={trialTotal}/>
+    </div>
+    <dl className="admin-data">
+      <div><dt>{labels.updated}</dt><dd>{date(study.updatedAt)}</dd></div>
+      {study.current && <div><dt>{labels.current}</dt><dd>
+        {lessonLabel(study.current, lang)}
+        {study.step != null && <span className="admin-unit">{labels.step} {study.step}</span>}
+      </dd></div>}
+    </dl>
+    <dl className="admin-stats">
+      <div><dt>{t.trialCorrect}</dt><dd>{sum("correct")} / {sum("questions")}</dd></div>
+      <div><dt>{t.trialAttempts}</dt><dd>{sum("attempts").toLocaleString(lang)}</dd></div>
+    </dl>
+    <p className="admin-help">{t.trialNote}</p>
+    <details className="admin-fold admin-study-list">
+      <summary>{t.trialList} · {study.lessons.length}</summary>
+      <ul className="admin-lessons">{study.lessons.map(lesson => <li key={lesson.id}>
+        <strong>{lessonLabel(lesson.id, lang)}</strong>
+        <div>{lesson.finishedAt ? t.trialFinish : labels.step + " " + lesson.step} · {date(lesson.finishedAt ?? lesson.updatedAt)}</div>
+        <div>{t.trialCorrect} · {lesson.correct} / {lesson.questions}</div>
+        <div>{t.trialAttempts} · {lesson.attempts}</div>
+      </li>)}</ul>
+    </details>
+    {recent.length > 0 && <details className="admin-fold admin-study-events">
+      <summary>{t.trialEvents}</summary>
+      <ol className="admin-lessons">{recent.map((event, index) =>
+        <li key={index}>
+          <span>{event.id} · {event.type === "answer" ? event.correct ? t.trialRight : t.trialWrong : actions[event.type]}</span>
+          {date(event.at)}
+        </li>)}</ol>
+    </details>}
+  </section>;
 }
 
 function VisitStats({ visits, lang, t }: Locale & { visits: Row["visits"] }) {
@@ -228,6 +279,7 @@ function StudentOverview({ row, lang, t, edit }: Locale & { row: Row; edit: () =
       <p className="admin-help">{t.manual}</p>
       <p className="admin-help">{t.separate}</p>
     </section>
+    {row.study && <StudyStats study={row.study} lang={lang} t={t}/>}
     <section className="admin-course admin-app-progress">
       <h3>{labels.app}</h3>
       {progress && (progress.current || progress.completed.length > 0 || progress.updatedAt) ? <>

@@ -1,0 +1,193 @@
+import { accountFetch } from "../visit-tracker";
+
+type Answer = { option: string; correct: boolean; attempts: number; explanation: string };
+export type Progress = {
+  revision: number; step: number; answers: Record<string, Answer>;
+  practice: string; checks: number[]; reviewed: boolean; finishedAt: number | null; updatedAt: number;
+};
+type Summary = { id: string; title: string; moduleId: string; objective: string; estimatedMinutes: number; steps: number };
+type Library = { number: string; lessons: Summary[]; records: Record<string, Progress> };
+export type Lesson = Omit<Summary, "steps"> & {
+  blocks: Array<{ id: string } & (
+    | { type: "text"; title: string; text: string }
+    | { type: "question"; question: string; options: { id: string; text: string }[] }
+    | { type: "practice"; task: string; steps: string[]; checklist: string[]; responsePrompt: string; completionCriteria: string[] }
+    | { type: "aiFeedback"; criteria: string[]; inputPrompt: string; resultFormat: Record<string,string> }
+  )>;
+  reinforcement: { keyPoints: string[]; decisionRule: string; typicalMistake: string; completionCriterion: string };
+};
+type Change = Partial<Pick<Progress,"practice"|"checks"|"reviewed">>;
+type View = {
+  state: "loading" | "failed" | "ready" | "denied";
+  library: Library | null; lesson: Lesson | null; busy: boolean; dirty: boolean;
+  error: "failure" | "conflict" | null;
+};
+
+const initial: View = { state: "loading", library: null, lesson: null, busy: false, dirty: false, error: null };
+const url = (process.env.NEXT_PUBLIC_BASE_PATH ?? "") + "/api/study";
+
+async function request(body?: object) {
+  const response = await accountFetch(url, {
+    method: body ? "POST" : "GET", credentials: "same-origin", cache: "no-store", redirect: "error",
+    headers: body ? { "Content-Type": "application/json" } : undefined,
+    body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout?.(18000),
+    keepalive: !!body,
+  });
+  if (!response.ok) throw response.status;
+  return response.json();
+}
+
+// Only this browser view keeps the lesson and draft in memory. Serialize saves
+// with navigation and discard late responses on sign-out or profile changes.
+export class StudySession {
+  private view = initial;
+  private listeners = new Set<() => void>();
+  private generation = 0;
+  private timer = 0;
+  private inFlight: Promise<void> | null = null;
+  private retryAction: (() => void) | null = null;
+  get = () => this.view;
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  };
+  private update(fields: Partial<View>) {
+    this.view = { ...this.view, ...fields };
+    for (const listener of this.listeners) listener();
+  }
+  private reset(state: View["state"]) {
+    this.generation++;
+    window.clearTimeout(this.timer);
+    this.inFlight = null;
+    this.retryAction = null;
+    this.update({ ...initial, state });
+  }
+  private async validate(force = false, conflict = false) {
+    const version = ++this.generation;
+    const { library, lesson, dirty } = this.view;
+    this.update({ state: "loading" });
+    try {
+      const index: Library = await request();
+      if (version !== this.generation) return;
+      if (!index.number || !index.lessons?.length) throw 403;
+      if (library && index.number !== library.number) { this.reset("denied"); return; }
+      const stale = dirty && !force && lesson &&
+        library?.records[lesson.id]?.revision !== index.records[lesson.id]?.revision;
+      const keep = dirty && !force;
+      this.update({ state: "ready", library: keep ? library : index, error: stale || conflict ? "conflict" : null,
+        lesson: lesson && index.records[lesson.id] ? lesson : null, dirty: keep, busy: false });
+      if (keep && !stale && !conflict) this.schedule();
+    } catch (error) {
+      if (version !== this.generation) return;
+      if (error === 401 || error === 403) this.reset("denied");
+      else this.update({ state: "failed" });
+    }
+  }
+  reload = () => { void this.validate(true); };
+  reconnect = () => { void this.validate(); };
+  retry = () => this.retryAction?.();
+  attach = () => {
+    let active = true;
+    const hide = () => {
+      // Mask synchronously before the browser can take a back/forward snapshot.
+      document.querySelector(".study-private")?.setAttribute("hidden", "");
+      if (this.view.dirty && !this.inFlight) this.save();
+      this.update({ state: "loading" });
+      if (!this.inFlight) ++this.generation;
+    };
+    const resume = async () => {
+      if (this.inFlight) await this.inFlight;
+      if (active && !document.hidden) await this.validate();
+    };
+    const visibility = () => { if (document.hidden) hide(); else void resume(); };
+    const restore = (event: PageTransitionEvent) => { if (event.persisted) void resume(); };
+    const recheck = () => { hide(); void resume(); };
+    const storage = (event: StorageEvent) => { if (!event.key || event.key === "nc-visit-enabled") recheck(); };
+    const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel("nc-account") : null;
+    channel?.addEventListener("message", recheck);
+    document.addEventListener("visibilitychange", visibility);
+    window.addEventListener("storage", storage);
+    window.addEventListener("pagehide", hide);
+    window.addEventListener("pageshow", restore);
+    void resume();
+    return () => {
+      active = false;
+      channel?.close();
+      document.removeEventListener("visibilitychange", visibility);
+      window.removeEventListener("storage", storage);
+      window.removeEventListener("pagehide", hide);
+      window.removeEventListener("pageshow", restore);
+      if (this.view.dirty && !this.inFlight) this.save();
+      this.reset("loading");
+    };
+  };
+  private schedule() {
+    window.clearTimeout(this.timer);
+    this.timer = window.setTimeout(() => this.save(), 900);
+  }
+  edit = (change: Change) => {
+    const { library, lesson } = this.view;
+    if (!library || !lesson) return;
+    const record = { ...library.records[lesson.id], ...change };
+    this.update({ library: { ...library, records: { ...library.records, [lesson.id]: record } }, dirty: true });
+    if (!this.view.error) this.schedule();
+  };
+  private moveTop() {
+    window.requestAnimationFrame(() => {
+      document.querySelector(".study-page")?.scrollTo(0,0);
+      document.querySelector<HTMLElement>(".study-private h1")?.focus({ preventScroll:true });
+    });
+  }
+  private run(action: "open" | "save" | "answer" | "finish", fields: {
+    lesson?: string; step?: number; block?: string; option?: string;
+  }, close = false) {
+    const { library, lesson, error } = this.view;
+    const id = fields.lesson ?? lesson?.id;
+    if (!library || !id || this.inFlight || error === "conflict") return;
+    const version = this.generation;
+    const prev = library.records[id];
+    const step = fields.step ?? prev?.step;
+    const send = {
+      action, number: library.number, lesson: id,
+      ...(action !== "open" && { revision: prev.revision }),
+      ...(action === "save" && { step, practice: prev.practice, checks: prev.checks, reviewed: prev.reviewed }),
+      ...(action === "answer" && { block: fields.block, option: fields.option }),
+    };
+    window.clearTimeout(this.timer);
+    this.retryAction = () => this.run(action, fields, close);
+    this.update({ busy:true, error:null });
+    this.inFlight = request(send).then(result => {
+      if (version !== this.generation) return;
+      if (library.number !== result.number) throw 403;
+      if (!result.record || (action === "open" && result.lesson?.id !== id)) throw 503;
+      const latest = this.view.library?.records[id];
+      const changed = latest && latest !== prev && action === "save";
+      const record = changed ? { ...result.record, practice: latest.practice, checks: latest.checks, reviewed: latest.reviewed } : result.record;
+      this.update({ library: { ...library, records:{...library.records,[id]:record} }, dirty: !!changed,
+        lesson: close && !changed ? null : result.lesson ?? lesson });
+      if (changed) this.schedule();
+      if (action === "open" || close || fields.step != null) this.moveTop();
+    }).catch(async error => {
+      if (version !== this.generation) return;
+      if (error === 401 || error === 403) this.reset("denied");
+      else if (error === 409) {
+        // A conflict may also mean another tab switched accounts. Only
+        // reveal the unsaved draft again after rechecking its owner.
+        this.inFlight = null;
+        await this.validate(false, true);
+      } else this.update({ error:"failure" });
+    }).finally(() => {
+      if (version !== this.generation) return;
+      this.inFlight = null;
+      this.update({ busy:false });
+    });
+  }
+  open = (lesson: string) => this.run("open",{lesson});
+  save = (step?: number) => this.run("save",{step});
+  answer = (block: string, option: string) => this.run("answer",{block,option});
+  finish = () => this.run("finish",{});
+  back = () => {
+    if (this.view.dirty) this.run("save",{},true);
+    else { this.update({lesson:null,error:null}); this.moveTop(); }
+  };
+}

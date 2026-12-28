@@ -1,0 +1,195 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import SiteHeader from "../site-header";
+import { useSiteLanguage } from "../site-language";
+import { copy as courses } from "../courses/copy";
+import { copy, type Labels } from "./copy";
+import { StudySession, type Lesson, type Progress } from "./session";
+
+type Reader = { locked: boolean; t: Labels; lesson: Lesson; progress: Progress; session: StudySession; disabled: boolean };
+function Items({ items }: { items: string[] }) {
+  return <ul lang="ru">{items.map((item,i) => <li key={i}>{item}</li>)}</ul>;
+}
+
+function Recap({ t, lesson, progress, session, disabled }: Reader) {
+  const info = lesson.reinforcement;
+  const remaining: { index: number; label: string }[] = [];
+  lesson.blocks.forEach((block,index) => {
+    if (block.type === "question" && !progress.answers[block.id]?.correct)
+      remaining.push({ index, label: t.answer });
+    if (block.type === "practice" && (!progress.practice.trim() || progress.checks.length !== block.checklist.length))
+      remaining.push({ index, label: t.write });
+    if (block.type === "aiFeedback" && !progress.reviewed) remaining.push({ index, label: t.check });
+  });
+  return <>
+    <h2>{t.summary}</h2>
+    <Items items={info.keyPoints}/>
+    <h3>{t.rule}</h3><p lang="ru">{info.decisionRule}</p>
+    <h3>{t.mistake}</h3><p lang="ru">{info.typicalMistake}</p>
+    <h3>{t.requirement}</h3><p lang="ru">{info.completionCriterion}</p>
+    <section className="study-box">
+      {progress.finishedAt ? <>
+        <h3 className="study-finished" role="status">✓ {t.done}</h3>
+        <button className="study-fix study-restart" disabled={disabled} onClick={() => session.save(0)}>↺ {t.restart}</button>
+      </>
+        : remaining.length ? <>
+          <h3>{t.needed}</h3>
+          {remaining.map(({ index, label }) => <button key={index} disabled={disabled}
+            className="study-fix" onClick={() => session.save(index)}>{t.step} {index + 1} · {label} →</button>)}
+        </> : <button className="study-button study-finish" disabled={disabled} onClick={session.finish}>{t.finish}</button>}
+      <p className="study-note">{t.limit}</p>
+    </section>
+  </>;
+}
+
+function Block(props: Reader) {
+  const { t, lesson, progress, session, disabled, locked } = props;
+  const block = lesson.blocks[progress.step];
+  if (!block) return <Recap {...props}/>;
+  if (block.type === "text") return <>
+    <h2 lang="ru">{block.title}</h2>
+    <div className="study-text" lang="ru">{block.text}</div>
+  </>;
+  if (block.type === "question") {
+    const result = progress.answers[block.id];
+    return <>
+      <h2 lang="ru">{block.question}</h2>
+      <div className="study-options" lang="ru">
+        {block.options.map(option => <button key={option.id} data-option={option.id}
+          aria-pressed={result?.option === option.id} disabled={disabled || locked || result?.correct}
+          onClick={() => session.answer(block.id,option.id)}>
+          <span>{option.id.toUpperCase()}</span><span>{option.text}</span>
+        </button>)}
+      </div>
+      {result && <div role="status" className="study-box study-feedback" data-correct={result.correct}>
+        <strong>{result.correct ? t.correct : t.incorrect} · {t.attempts} {result.attempts}</strong>
+        <p lang="ru">{result.explanation}</p>
+      </div>}
+    </>;
+  }
+  if (block.type === "practice") return <section className="study-practice">
+    <h2 lang="ru">{block.task}</h2>
+    <ol lang="ru">{block.steps.map((step,i) => <li key={i}>{step}</li>)}</ol>
+    <h3>{t.response}</h3>
+    <label htmlFor="study-response" lang="ru">{block.responsePrompt}</label>
+    <textarea id="study-response" readOnly={locked} value={progress.practice} rows={6} maxLength={4000} dir="auto"
+      onChange={event => session.edit({ practice:event.target.value, reviewed:false })}
+      autoComplete="off" autoCorrect="off" spellCheck={false} aria-describedby="study-hint"/>
+    <p className="study-note" id="study-hint">{t.privacy} · {progress.practice.length} / 4000</p>
+    <h3>{t.checklist}</h3>
+    {block.checklist.map((item,i) => <label key={i} className="study-check" lang="ru">
+      <input type="checkbox" disabled={locked} checked={progress.checks.includes(i)}
+        onChange={event => session.edit({ checks:event.target.checked ? [...progress.checks,i] : progress.checks.filter(n=>n!==i), reviewed:false })}/>
+      <span>{item}</span>
+    </label>)}
+    <h3>{t.criteria}</h3><Items items={block.completionCriteria}/>
+    {!locked && <button className="study-button study-small" disabled={disabled} onClick={() => session.save()}>{t.save}</button>}
+  </section>;
+  return <section className="study-review">
+    <h2>{t.aiFeedback}</h2>
+    <p className="study-box">{t.manual}</p>
+    {progress.practice.trim() && <>
+      <h3>{t.yourWork}</h3>
+      <p className="study-text" dir="auto">{progress.practice}</p>
+    </>}
+    <h3>{t.criteria}</h3>
+    <p lang="ru">{block.inputPrompt}</p>
+    <Items items={block.criteria}/>
+    <ol lang="ru">{Object.values(block.resultFormat).map((item,i) => <li key={i}>{item}</li>)}</ol>
+    <label className="study-check">
+      <input type="checkbox" disabled={locked} checked={progress.reviewed} onChange={event => session.edit({ reviewed:event.target.checked })}/>
+      <span>{t.reviewed}</span>
+    </label>
+  </section>;
+}
+
+export default function Study() {
+  const { code } = useSiteLanguage();
+  const t = copy[code];
+  const course = courses[code];
+  const [session] = useState(() => new StudySession());
+  const { state, library, lesson, error, busy, dirty } = useSyncExternalStore(session.subscribe, session.get, session.get);
+  useEffect(() => session.attach(), [session]);
+  const progress = lesson && library?.records[lesson.id];
+  const step = progress?.step ?? 0;
+  const next = library && lesson && library.lessons[library.lessons.findIndex(l => l.id === lesson.id)+1];
+  const disabled = busy || error === "conflict";
+  const locked = error === "conflict" || !!progress?.finishedAt;
+  const status = busy ? "busy" : dirty ? "dirty" : "saved";
+  return <main className="study-page" lang={code}>
+    <div className="study-shell">
+      <SiteHeader active="/courses"/>
+      {state !== "ready" || !library ? <section className="study-wrap study-access">
+        <h1>{t.title}</h1>
+        {state === "failed" ? <div role="alert" className="study-error">
+          <p>{t.failed}</p><button className="study-button" onClick={session.reconnect}>{t.retry}</button>
+        </div> : state === "denied" ? <div className="study-denied">
+          <p>{t.denied}</p><Link className="study-button" href="/login">{t.account} →</Link>
+        </div> : <p role="status">{t.loading}</p>}
+      </section> : <div className="study-private study-wrap">
+        <div className="study-top">
+          {lesson ? <button className="study-back" disabled={disabled} onClick={session.back}>← {t.all}</button>
+            : <Link href="/login">← {t.account}</Link>}
+          <span>{t.access}</span>
+        </div>
+        {error && <div className="study-error" role="alert">
+          <p>{t[error]}</p>
+          <button className="study-button" disabled={busy} onClick={error === "conflict" ? session.reload : session.retry}>
+            {error === "conflict" ? t.reload : t.retry}
+          </button>
+        </div>}
+        {lesson && progress ? <section className="study-reader" data-lesson={lesson.id} data-step={step}>
+          <p className="study-meta">{lesson.moduleId} · {lesson.id} · {lesson.estimatedMinutes} {t.min}</p>
+          <h1 tabIndex={-1} lang="ru">{lesson.title}</h1>
+          <article className="study-card">
+            <div className="study-status">
+              <label className="study-jump">
+                <select aria-label={t.step} disabled={disabled} value={step} onChange={e => session.save(Number(e.target.value))}>
+                  {lesson.blocks.map((block,i) => <option key={block.id} value={i}>{i+1} · {t[block.type]}</option>)}
+                  <option value={lesson.blocks.length}>{lesson.blocks.length + 1} · {t.summary}</option>
+                </select>
+              </label>
+              <span className="study-save" data-state={status} role="status">{!error && t[status]}</span>
+            </div>
+            <progress aria-label={t.step} value={step+1} max={lesson.blocks.length+1}/>
+            {progress.finishedAt && <p className="study-readonly">✓ {t.readOnly}</p>}
+            {step === 0 && <p className="study-objective" lang="ru">{lesson.objective}</p>}
+            <Block key={step} locked={locked} lesson={lesson} progress={progress} t={t} session={session} disabled={disabled}/>
+            <nav className="study-navigation" aria-label={t.step}>
+              <button className="study-previous study-button study-light" disabled={disabled || !step} onClick={() => session.save(step-1)}>← {t.previous}</button>
+              {step < lesson.blocks.length ?
+                <button className="study-next study-button" disabled={disabled} onClick={() => session.save(step+1)}>{t.next} →</button>
+                : progress.finishedAt && next ?
+                  <button className="study-next-lesson study-button" disabled={disabled} onClick={() => session.open(next.id)}>{t.nextLesson} →</button>
+                  : <button className="study-button" disabled={disabled} onClick={session.back}>{t.all}</button>}
+            </nav>
+          </article>
+        </section> : <>
+          <p className="study-meta">{course.title} {course.subtitle}</p>
+          <h1 tabIndex={-1}>{t.title}</h1>
+          <div className="study-total">
+            <span>{t.language}</span>
+            <span>{t.trial} · <strong>{library.lessons.filter(l => library.records[l.id]?.finishedAt).length} / {library.lessons.length}</strong></span>
+          </div>
+          <ol className="study-list">{library.lessons.map(item => {
+            const record = library.records[item.id];
+            return <li key={item.id}>
+              <button data-lesson={item.id} disabled={disabled} onClick={() => session.open(item.id)}>
+                <span className="study-code">{item.id}</span>
+                <span className="study-list-body">
+                  <span className="study-list-title" lang="ru">{item.title}</span>
+                  <span className="study-note">{item.moduleId} · {item.estimatedMinutes} {t.min}
+                    {record && !record.finishedAt && <> · {t.step} {record.step+1} {t.of} {item.steps+1}</>}
+                  </span>
+                </span>
+                <span className="study-list-link">{record?.finishedAt ? "✓ "+t.revisit : record ? t.started : t.start} →</span>
+              </button>
+            </li>;
+          })}</ol>
+        </>}
+      </div>}
+    </div>
+  </main>;
+}

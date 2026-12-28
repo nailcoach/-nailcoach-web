@@ -8,6 +8,8 @@ import {
   verifyAuthenticationResponse,
 } from "@simplewebauthn/server";
 import { cookie, current, digest, grantName, isId, isOwner, loadSecret, readCookie, reply, requestBody, session, studentFile } from "./account-session.mjs";
+import { studyAccess } from "./study-access.mjs";
+import { studyFields } from "./student-study.mjs";
 import { learnerProgressFields, manageApps } from "./student-progress.mjs";
 import { recordVisit } from "./student-visits.mjs";
 import { bindEmail, identityFields, invalidExperience, invalidYears, matchesAddress, readEmail } from "./student-contact.mjs";
@@ -147,7 +149,7 @@ const invalidCode = () => reply({ error: "invalidCode" }, 400);
 const mailUnavailable = () => reply({ error: "mailUnavailable" }, 503);
 const clearSession = () => [cookie(session, "", 0), cookie(ticket, "", 0), cookie(grantName, "", 0)];
 
-export function createAccountHandler(origin, store, sendMail = null, defer = null, ownerEmail = null) {
+export function createAccountHandler(origin, store, sendMail = null, defer = null, ownerEmail = null, packet = null) {
   let key;
   let lookupKey;
   let pendingPasswords = 0;
@@ -173,7 +175,12 @@ export function createAccountHandler(origin, store, sendMail = null, defer = nul
     }
     const owner = Boolean(sendMail && isOwner(id, value, ownerEmail, lookupKey));
     const email = (await readEmail(value, id, lookupKey)) ?? (owner ? normalizeEmail(ownerEmail) : null);
-    return profile(id, value, email, owner);
+    const user = profile(id, value, email, owner);
+    // The trial must never make normal sign-in unavailable.
+    if (await studyAccess(store,ownerEmail,packet,id,value).catch(() => false)) {
+      return { ...user, studyAccess: true, ...studyFields(value) };
+    }
+    return user;
   }
 
   async function mailKeys() {

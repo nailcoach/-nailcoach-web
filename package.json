@@ -7,6 +7,7 @@
     "dev": "next dev",
     "prebuild": "node scripts/prepare-certificate-collection.mjs",
     "build": "next build",
+    "postbuild": "node server/verify-study.mjs",
     "start": "next start",
     "lint": "eslint ."
   },

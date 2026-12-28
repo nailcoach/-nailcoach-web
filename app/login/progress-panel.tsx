@@ -121,12 +121,15 @@ function Connect({ lang, user, busy, request, perform, onUnlink }: Props & { onU
 export default function ProgressPanel(props: Props) {
   const { user, lang, request, busy, update } = props;
   const [refreshing, setRefreshing] = useState(false);
+  const inFlight = useRef(false);
   const [status, setStatus] = useState<"refreshed" | "failed" | "done" | null>(null);
   const t = progressCopy[lang];
   const completed = completedLessons(user);
 
   async function refresh(manual: boolean) {
-    if (refreshing || busy) return;
+    // A tab switch can fire focus and visibilitychange before the next render.
+    if (inFlight.current || busy) return;
+    inFlight.current = true;
     setRefreshing(true);
     setStatus(null);
     try {
@@ -137,11 +140,15 @@ export default function ProgressPanel(props: Props) {
         update(null);
         return;
       }
-      update({ progress: student.progress, learning: student.learning, devices: student.devices });
+      update({
+        progress: student.progress, learning: student.learning, devices: student.devices,
+        studyAccess: student.verified && student.studyAccess === true, study: student.study,
+      });
       if (manual) setStatus("refreshed");
     } catch {
       setStatus("failed");
     } finally {
+      inFlight.current = false;
       setRefreshing(false);
     }
   }
@@ -151,7 +158,11 @@ export default function ProgressPanel(props: Props) {
   });
   useEffect(() => {
     document.addEventListener("visibilitychange", onReturn);
-    return () => document.removeEventListener("visibilitychange", onReturn);
+    window.addEventListener("focus", onReturn);
+    return () => {
+      document.removeEventListener("visibilitychange", onReturn);
+      window.removeEventListener("focus", onReturn);
+    };
   }, []);
 
   return <section className="account-progress" aria-label={t.title}>

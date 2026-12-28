@@ -1,9 +1,12 @@
 import lessons from "../courses/lessons.json";
 import type { SiteLanguageCode } from "../site-language";
+import type { StudyProgress } from "./study-copy";
 
 type RecordBase = { current: string | null; completed: string[]; updatedAt: number | null };
 export type AppProgress = RecordBase & { step: number | null };
 export type StudentProgress = {
+  studyAccess?: boolean;
+  study?: StudyProgress;
   progress?: AppProgress;
   learning?: RecordBase & { level: string };
   devices?: number;

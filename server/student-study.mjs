@@ -1,0 +1,156 @@
+import { BlobPreconditionFailedError } from "@vercel/blob";
+import { current, reply, requestBody, studentFile } from "./account-session.mjs";
+import { studyAccess } from "./study-access.mjs";
+import { recordVisit } from "./student-visits.mjs";
+
+const invalid = () => reply({error:"invalid"},400);
+const changed = () => reply({error:"changed"},409);
+const unavailable = () => reply({error:"unavailable"},503);
+const forbidden = () => reply({error:"denied"},403);
+const expired = () => reply({error:"expired"},401);
+const questions = lesson => lesson.blocks.filter(b => b.type === "question");
+const summary = ({id,title,moduleId,objective,estimatedMinutes,blocks}) =>
+  ({id,title,moduleId,objective,estimatedMinutes,steps:blocks.length});
+
+// Never ship the answer key to the browser. Explanations become available
+// for individual attempted questions only, derived from the current packet.
+function reader(lesson) {
+  const blocks = lesson.blocks.map(block => block.type === "question"
+    ? {id:block.id,type:block.type,question:block.question,required:block.required,
+      answerFormat:block.answerFormat,options:block.options}
+    : block);
+  return {...summary(lesson),blocks,reinforcement:lesson.reinforcement};
+}
+
+function publicRecord(lesson, saved) {
+  const {revision,step,practice,checks,reviewed,finishedAt,updatedAt} = saved;
+  const answers = {};
+  for (const b of questions(lesson)) {
+    const item = saved.answers[b.id];
+    if (item) answers[b.id] = {option:item.option,correct:item.option === b.correctAnswer,
+      attempts:item.attempts,explanation:b.explanation};
+  }
+  return {revision,step,answers,practice,checks,reviewed,finishedAt,updatedAt};
+}
+
+// Instructor and profile views expose aggregate activity only. Private
+// practice drafts and individual answer selections stay in the reader.
+export function studyFields(student) {
+  const records = student.studyP1;
+  if (!records) return {};
+  const lessons = Object.entries(records).map(([id,data]) => {
+    const answers = Object.values(data.answers);
+    return {id,step:data.step + 1,questions:data.questions,correct:answers.filter(a => a.correct).length,
+      attempts:answers.reduce((sum,a) => sum + a.attempts, 0),
+      finishedAt:data.finishedAt,updatedAt:data.updatedAt,history:data.history.slice(-8).map(event => ({
+        at:event.at,type:event.type,...(event.type === "answer" && {correct:event.correct}),
+      }))};
+  }).sort((a,b) => b.updatedAt - a.updatedAt);
+  if (!lessons.length) return {};
+  const last = lessons.find(l => !l.finishedAt);
+  return {study:{current:last?.id ?? null,step:last?.step ?? null,updatedAt:lessons[0].updatedAt,
+    finished:lessons.filter(l => l.finishedAt).map(l => l.id),lessons}};
+}
+
+function update(record, lesson, body, now) {
+  const {action,step,practice,checks,reviewed,block,option} = body;
+  let event;
+  // Revisiting a finished trial may move the bookmark only.
+  if (record.finishedAt && action !== "open" && action !== "save") return changed();
+  if (action === "open") {
+    event = {at:now,type:"open"};
+  } else if (action === "save") {
+    const count = lesson.blocks.find(b => b.type === "practice").checklist.length;
+    if (!Number.isInteger(step) || step < 0 || step > lesson.blocks.length ||
+        typeof practice !== "string" || practice.length > 4000 || typeof reviewed !== "boolean" ||
+        !Array.isArray(checks) || checks.length > count || new Set(checks).size !== checks.length ||
+        checks.some(i => !Number.isInteger(i) || i < 0 || i >= count)) return invalid();
+    if (record.finishedAt && (practice !== record.practice || reviewed !== record.reviewed ||
+        checks.length !== count)) return changed();
+    if (reviewed && !record.reviewed) event = {at:now,type:"review"};
+    Object.assign(record,{step,practice,checks,reviewed});
+  } else if (action === "answer") {
+    const question = questions(lesson).find(q => q.id === block);
+    if (!question?.options.some(o => o.id === option)) return invalid();
+    const correct = option === question.correctAnswer;
+    const attempts = (record.answers[block]?.attempts ?? 0) + 1;
+    record.answers[block] = {option,correct,attempts};
+    event = {at:now,type:"answer",correct};
+  } else if (action === "finish") {
+    // Finishing this trial never marks a graded lesson complete or grants
+    // permission to practise. The AI/instructor checks are separate.
+    if (!record.practice.trim() || !record.reviewed ||
+        record.checks.length !== lesson.blocks.find(b => b.type === "practice").checklist.length ||
+        !questions(lesson).every(q => record.answers[q.id]?.option === q.correctAnswer)) {
+      return reply({error:"incomplete"},422);
+    }
+    record.finishedAt ??= now;
+    record.step = lesson.blocks.length;
+    event = {at:now,type:"finish"};
+  } else return invalid();
+  if (event) record.history = [...record.history.slice(-31),event];
+  if (action !== "open" || !record.revision) record.revision++;
+  record.updatedAt = now;
+}
+
+const allowed = {
+  open:[], save:["revision","step","practice","checks","reviewed"],
+  answer:["revision","block","option"], finish:["revision"],
+};
+export function createStudyHandler(origin, store, owner, packet) {
+  async function handle(req,body,repeat) {
+    const found = await current(req,store);
+    if (!found) return expired();
+    const {id,value,etag} = found;
+    if (!await studyAccess(store,owner,packet,id,value)) return forbidden();
+    const number = id.slice(0,8);
+    if (!body) {
+      const records = {};
+      for (const lesson of packet.lessons) {
+        const saved = value.studyP1?.[lesson.id];
+        if (saved) records[lesson.id] = publicRecord(lesson,saved);
+      }
+      return reply({number,lessons:packet.lessons.map(summary),records});
+    }
+    const {action,revision} = body;
+    if (typeof action !== "string" || !Object.hasOwn(allowed,action) ||
+        Object.keys(body).some(k => !["action","lesson","number",...allowed[action]].includes(k))) return invalid();
+    if (number !== body.number) return changed();
+    const lesson = packet.lessons.find(l => l.id === body.lesson);
+    if (!lesson) return invalid();
+    value.studyP1 ??= {};
+    const previous = value.studyP1[lesson.id];
+    if (action !== "open" && (!previous || previous.revision !== revision)) return changed();
+    const record = previous ?? {revision:0,step:0,practice:"",checks:[],reviewed:false,answers:{},
+      questions:questions(lesson).length,finishedAt:null,history:[]};
+    const now = Date.now();
+    const error = update(record,lesson,body,now);
+    if (error) return error;
+    value.studyP1[lesson.id] = record;
+    recordVisit(value,now);
+    value.lastActiveAt = now;
+    if (!etag || !value.sessions.some(s => s.hash === found.hash && s.expires > Date.now())) return expired();
+    try {
+      await store.write(studentFile(id),value,etag);
+    } catch (error) {
+      if (!(error instanceof BlobPreconditionFailedError)) throw error;
+      // An unrelated visit/bookmark may have changed this shared record.
+      // Reread and recheck the session and lesson revision once.
+      return repeat ? handle(req,body,false) : changed();
+    }
+    return reply({number,record:publicRecord(lesson,record),...(action === "open" && {lesson:reader(lesson)})});
+  }
+  return async req => {
+    try {
+      if (!["GET","POST"].includes(req.method)) return reply({error:"method"},405);
+      if (!store || !packet || new URL(req.url).origin !== origin) return unavailable();
+      const source = req.headers.get("origin");
+      if ((source !== null && source !== origin) || req.headers.get("sec-fetch-site") === "cross-site") return forbidden();
+      if (req.method === "GET") return await handle(req,null,false);
+      if (source !== origin || req.headers.get("content-type")?.split(";")[0].trim() !== "application/json") return forbidden();
+      const body = await requestBody(req).catch(() => null);
+      if (!body || typeof body !== "object" || Array.isArray(body)) return invalid();
+      return await handle(req,body,true);
+    } catch { return unavailable(); }
+  };
+}

@@ -5,14 +5,15 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { browserSupportsWebAuthn, startAuthentication, startRegistration } from "@simplewebauthn/browser";
 import SiteHeader, { CourseLink } from "../site-header";
-import { useSiteLanguage } from "../site-language";
+import { useSiteLanguage, type SiteLanguageCode } from "../site-language";
 import { accountFetch, setVisitSession } from "../visit-tracker";
 import { copy as courses } from "../courses/copy";
 import { program } from "../courses/program";
 import lessons from "../courses/lessons.json";
 import { copy } from "./copy";
 import ProgressPanel from "./progress-panel";
-import type { StudentProgress } from "./progress-copy";
+import { progressCopy, type StudentProgress } from "./progress-copy";
+import { studyCopy, trialTotal, type StudyProgress } from "./study-copy";
 
 const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 const guestKey = "nailcoach:guest-bookmarks";
@@ -471,6 +472,41 @@ function Settings({ user, renamed, deleted, ...controls }: Controls & {
   );
 }
 
+function StudyInvitation({ lang, study }: { lang: SiteLanguageCode; study?: StudyProgress }) {
+  const course = courses[lang];
+  const t = studyCopy[lang];
+  const labels = progressCopy[lang];
+  const done = study?.finished.length ?? 0;
+  return <section className="account-study" aria-labelledby="account-study-title">
+    <div className="account-study-label">
+      <svg aria-hidden="true" viewBox="0 0 24 24" width="21" height="21" fill="none"
+        stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round">
+        <path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/>
+      </svg>
+      {t.title}
+    </div>
+    <h2 id="account-study-title">{course.title} <em>{course.subtitle}</em></h2>
+    <p>{t.language}</p>
+    <div className="account-study-meter">
+      <span>{labels.total}</span>
+      <strong className="account-study-count">{done} / {trialTotal}</strong>
+    </div>
+    <div className="account-study-track" aria-hidden="true">
+      {Array.from({ length: trialTotal }, (_, index) =>
+        <span key={index} className={index < done ? "done" : undefined}/>)}
+    </div>
+    {study?.current && <p className="account-study-current">
+      {labels.current} · {study.current} · {topics.get(study.current)?.[lang]}
+      {study.step != null && <> · {labels.step} {study.step}</>}
+    </p>}
+    <Link className="account-study-open" href="/study/" prefetch={false}>
+      {done === trialTotal ? t.revisit : study?.current || done ? t.resume : t.open}
+      <span aria-hidden="true">→</span>
+    </Link>
+    <p className="account-study-note">{t.separate}</p>
+  </section>;
+}
+
 export default function Account() {
   const { code } = useSiteLanguage();
   const t = copy[code];
@@ -699,6 +735,7 @@ export default function Account() {
                 {user?.owner && <Link className="account-admin" href="/admin/" prefetch={false}>
                   {t.admin} <span aria-hidden="true">↗</span>
                 </Link>}
+                {user?.verified && user.studyAccess === true && <StudyInvitation lang={code} study={user.study}/>}
                 {user && !complete(user) && <NameEditor {...controls} key={"profile-" + user.number} user={user} updated={renamed} />}
                 {user?.email && !user.verified && (mail
                   ? <CodeForm {...controls} key={"verify-" + user.number} number={user.number} contact={user.email} sent={verificationSent}
