@@ -7,6 +7,8 @@ export type AppProgress = RecordBase & { step: number | null };
 export type StudentProgress = {
   studyAccess?: boolean;
   study?: StudyProgress;
+  gelAccess?: boolean;
+  gelStudy?: StudyProgress;
   progress?: AppProgress;
   learning?: RecordBase & { level: string };
   devices?: number;

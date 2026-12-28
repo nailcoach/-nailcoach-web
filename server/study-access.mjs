@@ -1,4 +1,4 @@
-import { gunzipSync } from "node:zlib";
+import { brotliDecompressSync, gunzipSync } from "node:zlib";
 import { digest, isId, isOwner, studentFile } from "./account-session.mjs";
 import { emailId, normalizeEmail } from "./student-password.mjs";
 
@@ -10,12 +10,13 @@ const string = x => typeof x === "string" && x.trim().length > 0;
 
 // Validate the content model separately from production enrollment. Each
 // exercise has exactly one review, linked by an ID within the same lesson.
-export function validStudyLessons(lessons) {
+export function validStudyLessons(lessons, gel = false) {
+  const lessonId = gel ? /^GL\d{2}\.\d+$/ : /^\d{2}\.\d+$/;
   if (!Array.isArray(lessons) || !lessons.length) return false;
   const lessonIds = new Set();
   const ids = new Set();
   for (const lesson of lessons) {
-    if (!string(lesson?.id) || !/^\d{2}\.\d+$/.test(lesson.id) || lessonIds.has(lesson.id) ||
+    if (!string(lesson?.id) || !lessonId.test(lesson.id) || lessonIds.has(lesson.id) ||
         !string(lesson.title) || !string(lesson.objective) ||
         !Array.isArray(lesson.blocks) || !lesson.reinforcement?.keyPoints?.length) return false;
     lessonIds.add(lesson.id);
@@ -61,8 +62,43 @@ export function decodePacket(encoded) {
   } catch { return null; }
 }
 
-export const productionPacket = process.env.VERCEL_ENV === "production"
+// The second packet is content only. It never supplies a new roster.
+const moduleLengths = [3,3,2,2,2,2,2,4,3];
+const strings = list => Array.isArray(list) && list.length > 0 && list.every(string);
+export function decodeGelPacket(encoded) {
+  if (!encoded) return null;
+  try {
+    const { modules, lessons } = JSON.parse(brotliDecompressSync(Buffer.from(encoded, "base64"),
+      { maxOutputLength: 230000 }));
+    if (!Array.isArray(modules) || modules.length !== moduleLengths.length ||
+        !validStudyLessons(lessons,true) || lessons.length !== 23) return null;
+    let index = 0;
+    for (const [i,m] of modules.entries()) {
+      const id = "GL" + String(i + 1).padStart(2,"0");
+      if (m.id !== id || !string(m.title) || !string(m.outcome) || !Array.isArray(m.lessonIds) ||
+          m.lessonIds.length !== moduleLengths[i]) return null;
+      for (const [j,part] of m.lessonIds.entries()) {
+        const l = lessons[index++];
+        if (part !== id + "." + (j + 1) || l.moduleId !== id || l.id !== part ||
+            l.nextLessonId !== (lessons[index]?.id ?? null) ||
+            l.blocks.map(b => b.type).join() !== "text,text,question,question,practice,aiFeedback") return null;
+        const [a,b,q1,q2,task,feedback] = l.blocks;
+        const info = l.reinforcement;
+        if (![a.title,a.text,b.title,b.text,task.task,task.responsePrompt,task.exampleAnswer,
+          feedback.inputPrompt,info.decisionRule,info.typicalMistake,info.completionCriterion].every(string) ||
+          ![task.steps,task.completionCriteria,feedback.criteria,Object.values(feedback.resultFormat),
+            info.keyPoints].every(strings) || task.mode !== "written" || feedback.enabled !== false ||
+          ![q1,q2].every(q => string(q.question) && q.options.length >= 2 &&
+            q.options.every(o => string(o.text)) && new Set(q.options.map(o => o.id)).size === q.options.length)) return null;
+      }
+    }
+    return {modules,lessons};
+  } catch { return null; }
+}
+
+const core = process.env.VERCEL_ENV === "production"
   ? decodePacket(process.env.NAILCOACH_STUDY_P1) : null;
+export const productionPacket = core ? { ...core, gel: decodeGelPacket(process.env.NAILCOACH_STUDY_GEL) } : null;
 
 // Resolve the two previously reviewed accounts exactly once. Some profile
 // numbers render capital I and lowercase l identically. Ambiguity fails closed.

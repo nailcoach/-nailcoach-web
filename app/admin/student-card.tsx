@@ -3,7 +3,7 @@ import type { SiteLanguageCode } from "../site-language";
 import { program } from "../courses/program";
 import { copy as courseCopy } from "../courses/copy";
 import { completedLessons, progressCopy, type AppProgress } from "../login/progress-copy";
-import { trialTotal, type StudyProgress } from "../login/study-copy";
+import { gelLabels, gelTotal, trialTotal, type StudyProgress } from "../login/study-copy";
 import type { Labels } from "./copy";
 
 const levels = ["unknown", "beginner", "intermediate", "advanced"] as const;
@@ -30,6 +30,7 @@ export type Row = {
   saved: string[];
   progress?: AppProgress;
   study?: StudyProgress;
+  gelStudy?: StudyProgress;
   learning: Progress & { updatedAt: number | null };
 };
 type Locale = { lang: SiteLanguageCode; t: Labels };
@@ -115,6 +116,9 @@ export function Profiles({ rows, lang, t, open, disabled }: Locale & {
               {row.study && <span className="admin-study-count">
                 {t.trial} · <strong>{row.study.finished.length} / {trialTotal}</strong>
               </span>}
+              {row.gelStudy && <span className="admin-study-count">
+                {gelLabels[lang].title} · <strong>{row.gelStudy.finished.length} / {gelTotal}</strong>
+              </span>}
             </span>
             <span className="admin-arrow"><span className="admin-sr">{t.open}</span>
               <svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="m9 5 7 7-7 7"/></svg>
@@ -138,25 +142,33 @@ function ProgressBar({ data, t }: { data: Pick<Progress, "current" | "completed"
   </div>;
 }
 
-function StudyStats({ study, lang, t }: Locale & { study: StudyProgress }) {
+function StudyStats({ study, lang, t, course = "trial" }: Locale & {
+  study: StudyProgress; course?: "trial" | "gel";
+}) {
   const date = dateFormatter(lang);
   const labels = progressCopy[lang];
+  const title = course === "gel" ? gelLabels[lang].title : t.trialTitle;
+  const lessonCount = course === "gel" ? gelTotal : trialTotal;
+  const label = (id: string) => course === "gel" ? id : lessonLabel(id, lang);
   const sum = (field: "correct" | "questions" | "attempts") =>
     study.lessons.reduce((total, lesson) => total + lesson[field], 0);
   const recent = study.lessons.flatMap(lesson => lesson.history.map(event => ({ ...event, id: lesson.id })))
     .sort((a, b) => b.at - a.at).slice(0, 8);
   const actions = { open: t.trialOpen, finish: t.trialFinish, review: t.trialReview };
-  return <section className="admin-course admin-study" aria-label={t.trialTitle}>
-    <h3>{t.trialTitle}</h3>
+  return <section className="admin-course admin-study" aria-label={title}>
+    <h3>{title}</h3>
     <div className="admin-progress">
-      <div><strong>{t.completed}</strong><span>{study.finished.length} / {trialTotal}</span></div>
-      <progress aria-label={t.completed} value={study.finished.length} max={trialTotal}/>
+      <div><strong>{t.completed}</strong><span>{study.finished.length} / {lessonCount}</span></div>
+      <progress aria-label={t.completed} value={study.finished.length} max={lessonCount}/>
     </div>
     <dl className="admin-data">
       <div><dt>{labels.updated}</dt><dd>{date(study.updatedAt)}</dd></div>
       {study.current && <div><dt>{labels.current}</dt><dd>
-        {lessonLabel(study.current, lang)}
+        {label(study.current)}
         {study.step != null && <span className="admin-unit">{labels.step} {study.step}</span>}
+      </dd></div>}
+      {course === "gel" && <div><dt>{t.progress}</dt><dd>
+        {study.finished.length === lessonCount ? t.finished : study.lessons.length ? t.started : t.noRecords}
       </dd></div>}
     </dl>
     <dl className="admin-stats">
@@ -167,7 +179,7 @@ function StudyStats({ study, lang, t }: Locale & { study: StudyProgress }) {
     <details className="admin-fold admin-study-list">
       <summary>{t.trialList} · {study.lessons.length}</summary>
       <ul className="admin-lessons">{study.lessons.map(lesson => <li key={lesson.id}>
-        <strong>{lessonLabel(lesson.id, lang)}</strong>
+        <strong>{label(lesson.id)}</strong>
         <div>{lesson.finishedAt ? t.trialFinish : labels.step + " " + lesson.step} · {date(lesson.finishedAt ?? lesson.updatedAt)}</div>
         <div>{t.trialCorrect} · {lesson.correct} / {lesson.questions}</div>
         <div>{t.trialAttempts} · {lesson.attempts}</div>
@@ -280,6 +292,7 @@ function StudentOverview({ row, lang, t, edit }: Locale & { row: Row; edit: () =
       <p className="admin-help">{t.separate}</p>
     </section>
     {row.study && <StudyStats study={row.study} lang={lang} t={t}/>}
+    {row.gelStudy && <StudyStats study={row.gelStudy} lang={lang} t={t} course="gel"/>}
     <section className="admin-course admin-app-progress">
       <h3>{labels.app}</h3>
       {progress && (progress.current || progress.completed.length > 0 || progress.updatedAt) ? <>

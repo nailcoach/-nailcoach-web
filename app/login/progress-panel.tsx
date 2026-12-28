@@ -143,6 +143,7 @@ export default function ProgressPanel(props: Props) {
       update({
         progress: student.progress, learning: student.learning, devices: student.devices,
         studyAccess: student.verified && student.studyAccess === true, study: student.study,
+        gelAccess: student.verified && student.gelAccess === true, gelStudy: student.gelStudy,
       });
       if (manual) setStatus("refreshed");
     } catch {

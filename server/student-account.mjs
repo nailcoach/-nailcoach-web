@@ -178,7 +178,7 @@ export function createAccountHandler(origin, store, sendMail = null, defer = nul
     const user = profile(id, value, email, owner);
     // The trial must never make normal sign-in unavailable.
     if (await studyAccess(store,ownerEmail,packet,id,value).catch(() => false)) {
-      return { ...user, studyAccess: true, ...studyFields(value) };
+      return { ...user, studyAccess: true, ...(packet.gel && { gelAccess: true }), ...studyFields(value) };
     }
     return user;
   }

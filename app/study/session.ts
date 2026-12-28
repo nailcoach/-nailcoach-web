@@ -3,11 +3,16 @@ import { accountFetch } from "../visit-tracker";
 type Answer = { option: string; correct: boolean; attempts: number; explanation: string };
 type Practice = { practice: string; checks: number[]; reviewed: boolean };
 export type Progress = {
+  exampleAnswer?: string; keyPoints?: string[];
   revision: number; step: number; answers: Record<string, Answer>;
   practices: Record<string, Practice>; finishedAt: number | null; updatedAt: number;
 };
-type Summary = { id: string; title: string; moduleId: string; objective: string; estimatedMinutes: number; steps: number };
-type Library = { number: string; lessons: Summary[]; records: Record<string, Progress> };
+type Summary = { id: string; title: string; moduleId: string; objective: string; estimatedMinutes: number | null; steps: number };
+type Library = {
+  number: string; lessons: Summary[]; records: Record<string, Progress>;
+  course?: "gel"; gelAvailable?: boolean;
+  modules?: { id: string; title: string; outcome: string; lessonIds: string[] }[];
+};
 export type Lesson = Omit<Summary, "steps"> & {
   blocks: Array<{ id: string } & (
     | { type: "text"; title: string; text: string }
@@ -32,8 +37,8 @@ function practiceAt(block: Lesson["blocks"][number] | undefined) {
   return null;
 }
 
-async function request(body?: object) {
-  const response = await accountFetch(url, {
+async function request(gel: boolean, body?: object) {
+  const response = await accountFetch(gel ? url + "?course=gel" : url, {
     method: body ? "POST" : "GET", credentials: "same-origin", cache: "no-store", redirect: "error",
     headers: body ? { "Content-Type": "application/json" } : undefined,
     body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout?.(18000),
@@ -46,6 +51,7 @@ async function request(body?: object) {
 // Only this browser view keeps the lesson and draft in memory. Serialize saves
 // with navigation and discard late responses on sign-out or profile changes.
 export class StudySession {
+  private readonly gel = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("course") === "gel";
   private view = initial;
   private listeners = new Set<() => void>();
   private generation = 0;
@@ -73,9 +79,9 @@ export class StudySession {
     const { library, lesson, dirty } = this.view;
     this.update({ state: "loading" });
     try {
-      const index: Library = await request();
+      const index: Library = await request(this.gel);
       if (version !== this.generation) return;
-      if (!index.number || !index.lessons?.length) throw 403;
+      if (!index.number || !index.lessons?.length || this.gel !== (index.course === "gel")) throw 403;
       if (library && index.number !== library.number) { this.reset("denied"); return; }
       const stale = dirty && !force && lesson &&
         library?.records[lesson.id]?.revision !== index.records[lesson.id]?.revision;
@@ -170,7 +176,7 @@ export class StudySession {
     window.clearTimeout(this.timer);
     this.retryAction = () => this.run(action, fields, close);
     this.update({ busy:true, moving:close || fields.step != null, error:null });
-    this.inFlight = request(send).then(result => {
+    this.inFlight = request(this.gel,send).then(result => {
       if (version !== this.generation) return;
       if (library.number !== result.number) throw 403;
       if (!result.record?.practices || (action === "open" && result.lesson?.id !== id)) throw 503;

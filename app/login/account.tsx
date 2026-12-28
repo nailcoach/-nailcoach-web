@@ -13,7 +13,7 @@ import lessons from "../courses/lessons.json";
 import { copy } from "./copy";
 import ProgressPanel from "./progress-panel";
 import { progressCopy, type StudentProgress } from "./progress-copy";
-import { studyCopy, trialTotal, type StudyProgress } from "./study-copy";
+import { gelLabels, gelTotal, studyCopy, trialTotal, type StudyProgress } from "./study-copy";
 
 const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 const guestKey = "nailcoach:guest-bookmarks";
@@ -472,12 +472,15 @@ function Settings({ user, renamed, deleted, ...controls }: Controls & {
   );
 }
 
-function StudyInvitation({ lang, study }: { lang: SiteLanguageCode; study?: StudyProgress }) {
+function StudyInvitation({ lang, study, gel = false }: { lang: SiteLanguageCode; study?: StudyProgress; gel?: boolean }) {
+  const heading = gel ? "account-gel-title" : "account-study-title";
+  const total = gel ? gelTotal : trialTotal;
+  const second = gelLabels[lang];
   const course = courses[lang];
   const t = studyCopy[lang];
   const labels = progressCopy[lang];
   const done = study?.finished.length ?? 0;
-  return <section className="account-study" aria-labelledby="account-study-title">
+  return <section className="account-study" aria-labelledby={heading}>
     <div className="account-study-label">
       <svg aria-hidden="true" viewBox="0 0 24 24" width="21" height="21" fill="none"
         stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round">
@@ -485,24 +488,25 @@ function StudyInvitation({ lang, study }: { lang: SiteLanguageCode; study?: Stud
       </svg>
       {t.title}
     </div>
-    <h2 id="account-study-title">{course.title} <em>{course.subtitle}</em></h2>
-    <p>{t.language}</p>
+    <h2 id={heading}>{gel ? <>{second.prefix} · <em>{second.title}</em></>
+      : <>{course.title} <em>{course.subtitle}</em></>}</h2>
+    <p>{gel ? second.language : t.language}</p>
     <div className="account-study-meter">
       <span>{labels.total}</span>
-      <strong className="account-study-count">{done} / {trialTotal}</strong>
+      <strong className="account-study-count">{done} / {total}</strong>
     </div>
     <div className="account-study-track" aria-hidden="true">
-      {Array.from({ length: trialTotal }, (_, index) =>
+      {Array.from({ length: total }, (_, index) =>
         <span key={index} className={index < done ? "done" : undefined}/>)}
     </div>
     {study?.current && <p className="account-study-current">
-      {labels.current} · {study.current} · {topics.get(study.current)?.[lang]}
+      {labels.current} · {study.current}{!gel && <> · {topics.get(study.current)?.[lang]}</>}
       {study.step != null && <> · {labels.step} {study.step}</>}
     </p>}
-    <Link className="account-study-open" href="/study/" prefetch={false}>
-      {done === trialTotal ? t.revisit : study?.current || done ? t.resume : t.open}
+    <a className="account-study-open" href={basePath + (gel ? "/study/?course=gel" : "/study/")}>
+      {done === total ? t.revisit : study?.current || done ? t.resume : t.open}
       <span aria-hidden="true">→</span>
-    </Link>
+    </a>
     <p className="account-study-note">{t.separate}</p>
   </section>;
 }
@@ -735,7 +739,10 @@ export default function Account() {
                 {user?.owner && <Link className="account-admin" href="/admin/" prefetch={false}>
                   {t.admin} <span aria-hidden="true">↗</span>
                 </Link>}
-                {user?.verified && user.studyAccess === true && <StudyInvitation lang={code} study={user.study}/>}
+                {user?.verified && user.studyAccess === true && <>
+                  <StudyInvitation lang={code} study={user.study}/>
+                  {user.gelAccess === true && <StudyInvitation lang={code} study={user.gelStudy} gel/>}
+                </>}
                 {user && !complete(user) && <NameEditor {...controls} key={"profile-" + user.number} user={user} updated={renamed} />}
                 {user?.email && !user.verified && (mail
                   ? <CodeForm {...controls} key={"verify-" + user.number} number={user.number} contact={user.email} sent={verificationSent}

@@ -14,12 +14,13 @@ const summary = ({id,title,moduleId,objective,estimatedMinutes,blocks}) =>
 
 // Never ship the answer key to the browser. Explanations become available
 // for individual attempted questions only, derived from the current packet.
-function reader(lesson) {
+function reader(lesson, gel) {
   const blocks = lesson.blocks.map(block => block.type === "question"
     ? {id:block.id,type:block.type,question:block.question,required:block.required,
       answerFormat:block.answerFormat,options:block.options}
-    : block);
-  return {...summary(lesson),blocks,reinforcement:lesson.reinforcement};
+    : gel && block.type === "practice" ? {...block,exampleAnswer:undefined} : block);
+  const reinforcement = gel ? {...lesson.reinforcement,keyPoints:[]} : lesson.reinforcement;
+  return {...summary(lesson),blocks,reinforcement};
 }
 
 const tasks = lesson => lesson.blocks.filter(b => b.type === "practice");
@@ -33,7 +34,7 @@ function draftFor(record, task, single) {
   return {practice:entry.practice,checks:entry.checks,reviewed:entry.reviewed};
 }
 
-function publicRecord(lesson, saved) {
+function publicRecord(lesson, saved, gel) {
   const {revision,step,finishedAt,updatedAt} = saved;
   const blocks = tasks(lesson);
   const single = blocks.length === 1;
@@ -45,6 +46,9 @@ function publicRecord(lesson, saved) {
       attempts:item.attempts,explanation:b.explanation};
   }
   return {revision,step,answers,practices,finishedAt,updatedAt,
+    // A worked example belongs to self-review, after the learner writes a draft.
+    ...(gel && saved.practice?.trim() && {exampleAnswer:blocks[0].exampleAnswer}),
+    ...(gel && questions(lesson).every(q => answers[q.id]) && {keyPoints:lesson.reinforcement.keyPoints}),
     // Allow an already-open tab running the previous reader to finish its lesson.
     ...(single && practices[blocks[0].id])};
 }
@@ -52,8 +56,13 @@ function publicRecord(lesson, saved) {
 // Instructor and profile views expose aggregate activity only. Private
 // practice drafts and individual answer selections stay in the reader.
 export function studyFields(student) {
-  const records = student.studyP1;
-  if (!records) return {};
+  const study = studySummary(student.studyP1);
+  const gelStudy = studySummary(student.studyGel);
+  return {...(study && {study}),...(gelStudy && {gelStudy})};
+}
+
+function studySummary(records) {
+  if (!records) return;
   const lessons = Object.entries(records).map(([id,data]) => {
     const answers = Object.values(data.answers);
     return {id,step:data.step + 1,questions:data.questions,correct:answers.filter(a => a.correct).length,
@@ -62,10 +71,10 @@ export function studyFields(student) {
         at:event.at,type:event.type,...(event.type === "answer" && {correct:event.correct}),
       }))};
   }).sort((a,b) => b.updatedAt - a.updatedAt);
-  if (!lessons.length) return {};
+  if (!lessons.length) return;
   const last = lessons.find(l => !l.finishedAt);
-  return {study:{current:last?.id ?? null,step:last?.step ?? null,updatedAt:lessons[0].updatedAt,
-    finished:lessons.filter(l => l.finishedAt).map(l => l.id),lessons}};
+  return {current:last?.id ?? null,step:last?.step ?? null,updatedAt:lessons[0].updatedAt,
+    finished:lessons.filter(l => l.finishedAt).map(l => l.id),lessons};
 }
 
 function completeTask(record, task, single) {
@@ -143,31 +152,40 @@ export function createStudyHandler(origin, store, owner, packet) {
     if (!found) return expired();
     const {id,value,etag} = found;
     if (!await studyAccess(store,owner,packet,id,value)) return forbidden();
+    const courses = new URL(req.url).searchParams.getAll("course");
+    if (courses.length > 1 || (courses.length && courses[0] !== "gel")) return invalid();
+    const gel = courses[0] === "gel";
+    if (gel && !packet.gel) return forbidden();
+    const bucket = gel ? "studyGel" : "studyP1";
+    const lessons = gel ? packet.gel.lessons : packet.lessons;
     const number = id.slice(0,8);
     if (!body) {
       const records = {};
-      for (const lesson of packet.lessons) {
-        const saved = value.studyP1?.[lesson.id];
-        if (saved) records[lesson.id] = publicRecord(lesson,saved);
+      for (const lesson of lessons) {
+        const saved = value[bucket]?.[lesson.id];
+        if (saved) records[lesson.id] = publicRecord(lesson,saved,gel);
       }
-      return reply({number,lessons:packet.lessons.map(summary),records});
+      return reply({number,lessons:lessons.map(summary),records,
+        ...(gel ? {course:"gel",modules:packet.gel.modules} : packet.gel && {gelAvailable:true})});
     }
     const {action,revision} = body;
     if (typeof action !== "string" || !Object.hasOwn(allowed,action) ||
         Object.keys(body).some(k => !["action","lesson","number",...allowed[action]].includes(k))) return invalid();
     if (number !== body.number) return changed();
-    const lesson = packet.lessons.find(l => l.id === body.lesson);
+    const lesson = lessons.find(l => l.id === body.lesson);
     if (!lesson) return invalid();
-    value.studyP1 ??= {};
-    const previous = value.studyP1[lesson.id];
+    value[bucket] ??= {};
+    const previous = value[bucket][lesson.id];
     if (action !== "open" && (!previous || previous.revision !== revision)) return changed();
     const record = previous ?? {revision:0,step:0,answers:{},
       ...(tasks(lesson).length === 1 ? emptyTask() : {practices:{}}),
       questions:questions(lesson).length,finishedAt:null,history:[]};
     const now = Date.now();
+    if (gel && !record.finishedAt && action === "save" && body.reviewed &&
+        (!record.practice?.trim() || body.practice !== record.practice)) return invalid();
     const error = update(record,lesson,body,now);
     if (error) return error;
-    value.studyP1[lesson.id] = record;
+    value[bucket][lesson.id] = record;
     recordVisit(value,now);
     value.lastActiveAt = now;
     if (!etag || !value.sessions.some(s => s.hash === found.hash && s.expires > Date.now())) return expired();
@@ -179,7 +197,7 @@ export function createStudyHandler(origin, store, owner, packet) {
       // Reread and recheck the session and lesson revision once.
       return repeat ? handle(req,body,false) : changed();
     }
-    return reply({number,record:publicRecord(lesson,record),...(action === "open" && {lesson:reader(lesson)})});
+    return reply({number,record:publicRecord(lesson,record,gel),...(action === "open" && {lesson:reader(lesson,gel)})});
   }
   return async req => {
     try {

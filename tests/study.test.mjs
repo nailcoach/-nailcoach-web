@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import test from "node:test";
-import { gzipSync } from "node:zlib";
+import { brotliCompressSync, gzipSync } from "node:zlib";
 import { BlobPreconditionFailedError } from "@vercel/blob";
 import { digest, session, studentFile } from "../server/account-session.mjs";
 import { emailId } from "../server/student-password.mjs";
-import { decodePacket, provisionRoster, studyAccess, validStudyLessons } from "../server/study-access.mjs";
+import { decodeGelPacket, decodePacket, provisionRoster, studyAccess, validStudyLessons } from "../server/study-access.mjs";
 import { createStudyHandler, studyFields } from "../server/student-study.mjs";
 
 const origin = "https://school.example";
@@ -58,8 +58,8 @@ async function fixture() {
   const other = await add(opaque());
   const packet = packetFor(owner,pupil);
   const handler = createStudyHandler(origin,store,email,packet);
-  async function request(person,body,headers={},method=body?"POST":"GET",route=handler) {
-    const req = new Request(origin+"/api/study",{method,body:JSON.stringify(body),
+  async function request(person,body,headers={},method=body?"POST":"GET",route=handler,query="") {
+    const req = new Request(origin+"/api/study"+query,{method,body:JSON.stringify(body),
       headers:{cookie:person?.cookie ?? "",origin,"content-type":"application/json",...headers}});
     const response = await route(req);
     assert.match(response.headers.get("cache-control"), /no-store/);
@@ -299,4 +299,83 @@ test("four tasks require separate drafts, checklists and reviews before completi
   const overview = studyFields(rows.get(studentFile(pupil.id)).value);
   assert.equal(overview.study.finished.length,1);
   assert.doesNotMatch(JSON.stringify(overview),/Edited|ЯЯ|practiceId|practices/);
+});
+
+function courseTwo() {
+  const modules = [3,3,2,2,2,2,2,4,3].map((size,i) => {
+    const id = "GL0" + (i+1);
+    return {id,title:"Group",outcome:"Outcome",lessonIds:Array.from({length:size},(_,j) => id+"."+(j+1))};
+  });
+  const ids = modules.flatMap(m => m.lessonIds);
+  const lessons = ids.map((id,i) => ({
+    id, moduleId:id.split(".")[0], title:"Title", objective:"Objective", estimatedMinutes:null,
+    nextLessonId:ids[i+1] ?? null,
+    reinforcement:{keyPoints:["Review"],decisionRule:"Rule",typicalMistake:"Mistake",completionCriterion:"Goal"},
+    blocks:[
+      {type:"text",title:"Start",text:"Reading"}, {type:"text",title:"End",text:"More reading"},
+      quiz,quiz,
+      {type:"practice",task:"Write",steps:["Step"],checklist:["Check"],completionCriteria:["Check"],
+        responsePrompt:"Draft",mode:"written",exampleAnswer:"Example"},
+      {type:"aiFeedback",enabled:false,practiceBlockId:id+"-4",criteria:["Check"],
+        inputPrompt:"Compare",resultFormat:{next:"Step"}},
+    ].map((b,j) => ({...b,id:id+"-"+j})),
+  }));
+  return {modules,lessons};
+}
+
+test("course 2 validates the sequence, quiz and manual review independently of the roster", () => {
+  const packet = courseTwo();
+  const decode = () => decodeGelPacket(brotliCompressSync(JSON.stringify(packet)).toString("base64"));
+  assert.deepEqual(decode(),packet);
+  assert.equal(decodeGelPacket("invalid"),null);
+  assert.equal(validStudyLessons(packet.lessons),false);
+  const blocks = packet.lessons[0].blocks;
+  blocks[5].enabled = true;
+  assert.equal(decode(),null);
+  blocks[5].enabled = false;
+  blocks[2].correctAnswer = "unknown";
+  assert.equal(decode(),null);
+  blocks[2].correctAnswer = quiz.correctAnswer;
+  packet.modules.reverse();
+  assert.equal(decode(),null);
+});
+
+test("course 2 shares the exact roster but isolates progress, examples, feedback and writes", async () => {
+  const {owner,pupil,other,rows,pin,packet,request} = await fixture();
+  const gel = (person,body) => request(person,body,{},undefined,undefined,"?course=gel");
+  assert.ok(await pin());
+  assert.equal((await gel(owner)).status,403);
+  packet.gel = courseTwo();
+  assert.equal((await gel(null)).status,401);
+  assert.equal((await gel(other)).status,403);
+  assert.equal((await gel(owner)).data.lessons.length,23);
+  assert.equal((await gel(pupil)).data.modules.length,9);
+  assert.equal((await request(owner)).data.gelAvailable,true);
+  assert.equal((await request(owner,undefined,{},undefined,undefined,"?course=gel&course=gel")).status,400);
+  const lesson = packet.gel.lessons[0].id;
+  const base = {number:owner.number,lesson};
+  assert.equal((await request(owner,{...base,action:"open"})).status,400);
+  assert.equal((await gel(owner,{...base,action:"open",lesson:"00.1"})).status,400);
+  const start = (await gel(owner,{...base,action:"open"})).data;
+  assert.doesNotMatch(JSON.stringify(start),/correctAnswer|exampleAnswer|Test solution/);
+  assert.deepEqual(start.lesson.reinforcement.keyPoints,[]);
+  let record = start.record;
+  for (const q of start.lesson.blocks.slice(2,4)) {
+    record = (await gel(owner,{...base,action:"answer",block:q.id,option:"y",revision:record.revision})).data.record;
+    assert.equal(record.answers[q.id].correct,true);
+    assert.equal(!!record.keyPoints,Object.keys(record.answers).length===2);
+  }
+  const draft = {...base,action:"save",revision:record.revision,practice:"Response",checks:[0],step:5};
+  assert.equal((await gel(owner,{...draft,reviewed:true})).status,400);
+  record = (await gel(owner,{...draft,reviewed:false})).data.record;
+  assert.equal(record.exampleAnswer,"Example");
+  assert.equal((await gel(owner,{...base,action:"finish",revision:record.revision})).status,422);
+  record = (await gel(owner,{...draft,revision:record.revision,reviewed:true})).data.record;
+  assert.equal((await gel(owner,{...base,action:"finish",revision:record.revision})).status,200);
+  assert.deepEqual((await request(owner)).data.records,{});
+  assert.deepEqual((await gel(pupil)).data.records,{});
+  const summary = studyFields(rows.get(studentFile(owner.id)).value);
+  assert.deepEqual(summary.gelStudy.finished,[lesson]);
+  assert.equal(summary.study,undefined);
+  assert.doesNotMatch(JSON.stringify(summary),/Response|Example|Test solution/);
 });
