@@ -1,5 +1,6 @@
 import type { SiteLanguageCode } from "../site-language";
 import lessons from "./lessons.json";
+import gelOutline from "./gel-outline.json";
 
 // Public outline only. The IDs are the ones students see in the course.
 const modules = [
@@ -108,6 +109,9 @@ export const program = modules.map((unit) => ({
   lessons: lessons.filter((lesson) => lesson.id.startsWith(unit.id + ".")),
 }));
 
+export const outlines = { manicure: program, gel: gelOutline };
+export type Course = keyof typeof outlines;
+
 function normalize(value: string) {
   return value.toLowerCase()
     .replace(/[’'ʼ]/g, "")
@@ -116,10 +120,11 @@ function normalize(value: string) {
     .normalize("NFC").trim();
 }
 
-export function searchProgram(code: SiteLanguageCode, query: string) {
+export function searchProgram(code: SiteLanguageCode, query: string, course: Course = "manicure") {
+  const outline = outlines[course];
   const terms = normalize(query).split(/\s+/);
-  if (!terms[0]) return program;
-  return program.map((unit) => {
+  if (!terms[0]) return outline;
+  return outline.map((unit) => {
     const heading = normalize(`M${unit.id} М${unit.id} ${unit[code]}`);
     const remaining = terms.filter((term) => !heading.includes(term));
     if (!remaining.length) return unit;

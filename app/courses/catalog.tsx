@@ -2,18 +2,19 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import SiteHeader from "../site-header";
 import { Icon } from "../site-icon";
 import { type SiteLanguageCode, useSiteLanguage } from "../site-language";
-import { copy } from "./copy";
+import { copy, courseLabels } from "./copy";
 import { gelLabels, gelTotal, trialTotal } from "../login/study-copy";
 import { accountFetch } from "../visit-tracker";
-import { countLabel, program, searchProgram } from "./program";
+import { type Course, countLabel, outlines, searchProgram } from "./program";
 
 const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
-const unitIds = program.map((unit) => unit.id);
+const courseIds: Course[] = ["manicure", "gel"];
+const panelIds = { manicure: "curriculum", gel: "curriculum-gel" };
+type Selection = { course: Course; lessonId?: string };
 
 function Arrow({ direction }: { direction: "up" | "down" | "out" }) {
   return (
@@ -107,44 +108,56 @@ function PrivateCourses({ code }: { code: SiteLanguageCode }) {
   );
 }
 
-function LinkedCurriculum({ code }: { code: SiteLanguageCode }) {
-  const id = useSearchParams().get("lesson");
-  const match = program.some((unit) => unit.lessons.some((lesson) => lesson.id === id));
-  return <Curriculum code={code} lessonId={id && match ? id : ""} />;
+// Preserve links from saved topics and the previous single-course catalog.
+function linkedProgram(): Selection | null {
+  const url = new URL(window.location.href);
+  const lessonId = url.searchParams.get("lesson");
+  for (const course of courseIds) {
+    if (lessonId && outlines[course].some(unit => unit.lessons.some(item => item.id === lessonId))) {
+      return { course, lessonId };
+    }
+  }
+  const course = courseIds.find(key => url.hash === "#" + panelIds[key]);
+  return course ? { course } : null;
 }
 
-function Curriculum({ code, lessonId = "" }: { code: SiteLanguageCode; lessonId?: string }) {
+function clearProgramLink() {
+  const url = new URL(window.location.href);
+  if (!url.searchParams.has("lesson") && !url.hash) return;
+  url.searchParams.delete("lesson");
+  url.hash = "";
+  window.history.replaceState(window.history.state, "", url);
+}
+
+function Curriculum({ code, selection, close }: {
+  code: SiteLanguageCode; selection: Selection; close: () => void;
+}) {
+  const { course, lessonId = "" } = selection;
   const labels = copy[code];
+  const extra = courseLabels[code];
+  const name = course === "gel" ? gelLabels[code].title : labels.title + " " + labels.subtitle;
+  const unitIds = outlines[course].map(unit => unit.id);
   const searchBox = useRef<HTMLInputElement>(null);
-  const section = useRef<HTMLElement>(null);
-  const [input, setInput] = useState<string | null>(null);
-  const query = input ?? lessonId;
+  const [query, setQuery] = useState(lessonId);
 
   useEffect(() => {
-    if (!lessonId) return;
-    const frame = requestAnimationFrame(() => {
-      section.current?.focus({ preventScroll: true });
-      section.current?.scrollIntoView({ block: "start", behavior: "instant" });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [lessonId]);
+    const section = document.getElementById(panelIds[course]);
+    section?.focus({ preventScroll: true });
+    section?.scrollIntoView({ block: "start", behavior: "instant" });
+  }, [course, lessonId]);
 
   const [expanded, setExpanded] = useState([unitIds[0]]);
   const [searchExpanded, setSearchExpanded] = useState(unitIds);
   const active = Boolean(query.trim());
   const open = active ? searchExpanded : expanded;
   const setOpen = active ? setSearchExpanded : setExpanded;
-  const results = searchProgram(code, query);
+  const results = searchProgram(code, query, course);
   const lessonCount = results.reduce((sum, unit) => sum + unit.lessons.length, 0);
   const allOpen = results.every(({ id }) => open.includes(id));
 
   function search(value: string) {
-    if (lessonId) {
-      const url = new URL(window.location.href);
-      url.searchParams.delete("lesson");
-      window.history.replaceState(null, "", url);
-    }
-    setInput(value);
+    if (lessonId) clearProgramLink();
+    setQuery(value);
     setSearchExpanded(unitIds);
   }
 
@@ -154,7 +167,13 @@ function Curriculum({ code, lessonId = "" }: { code: SiteLanguageCode; lessonId?
   }
 
   return (
-    <section ref={section} className="catalog-curriculum catalog-wrap" id="curriculum" aria-labelledby="curriculum-title" tabIndex={-1}>
+    <>
+      <div className="catalog-program-head">
+        <span id="curriculum-name">{name}</span>
+        <button type="button" className="catalog-close" onClick={close} aria-label={extra.hide}>
+          <Icon name="close" />
+        </button>
+      </div>
       <div className="catalog-tools">
         <h2 id="curriculum-title">{labels.syllabus}</h2>
         <div className="catalog-search" role="search">
@@ -164,7 +183,7 @@ function Curriculum({ code, lessonId = "" }: { code: SiteLanguageCode; lessonId?
           </svg>
           <input ref={searchBox} type="search" aria-label={labels.search} placeholder={labels.search}
             value={query} onChange={(event) => search(event.target.value)}
-            onKeyDown={(event) => { if (event.key === "Escape") clearSearch(); }} />
+            onKeyDown={(event) => { if (event.key === "Escape" && query) { event.stopPropagation(); clearSearch(); } }} />
           {query && (
             <button type="button" aria-label={labels.clear} className="catalog-clear" onClick={clearSearch}>
               <Icon name="close" />
@@ -184,7 +203,7 @@ function Curriculum({ code, lessonId = "" }: { code: SiteLanguageCode; lessonId?
           </button>
         )}
       </div>
-      {results.length === 0 && <p className="catalog-empty">{labels.none}</p>}
+      {results.length === 0 && <p className="catalog-empty">{course === "gel" ? extra.gel.none : labels.none}</p>}
       {results.map((unit) => {
         const isOpen = open.includes(unit.id);
         const listId = "lessons-" + unit.id;
@@ -210,47 +229,95 @@ function Curriculum({ code, lessonId = "" }: { code: SiteLanguageCode; lessonId?
           </div>
         );
       })}
-      <div className="catalog-notes">
-        <div><h3>{labels.practice}</h3><p>{labels.practiceNote}</p></div>
-        <div><h3>{labels.certificate}</h3><p>{labels.certificateNote}</p></div>
-      </div>
-      <footer className="catalog-footer">
-        <Link href="/contacts">{labels.contact} <Arrow direction="out" /></Link>
-        <a href="#course-top">{labels.top} <Arrow direction="up" /></a>
-      </footer>
-    </section>
+      <button className="catalog-hide" type="button" onClick={close}>
+        {extra.hide} <Arrow direction="up" />
+      </button>
+    </>
   );
 }
 
 export default function Catalog() {
   const { code } = useSiteLanguage();
   const labels = copy[code];
+  const extra = courseLabels[code];
+  const [selection, setSelection] = useState<Selection | null>(null);
+
+  useEffect(() => {
+    const followLink = () => setSelection(linkedProgram());
+    const frame = requestAnimationFrame(followLink);
+    window.addEventListener("hashchange", followLink);
+    window.addEventListener("popstate", followLink);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("hashchange", followLink);
+      window.removeEventListener("popstate", followLink);
+    };
+  }, []);
+
+  function close() {
+    if (!selection) return;
+    const trigger = document.getElementById("toggle-" + selection.course);
+    clearProgramLink();
+    setSelection(null);
+    requestAnimationFrame(() => {
+      trigger?.focus({ preventScroll: true });
+      trigger?.scrollIntoView({ block: "nearest", behavior: "instant" });
+    });
+  }
+
   return (
     <main className="catalog-page" lang={code}>
-      <div className="catalog-hero" id="course-top" tabIndex={-1}>
-        <div className="catalog-art">
-          <Image src={`${basePath}/courses/manicure.webp`} fill alt="" sizes="(max-width: 680px) 100vw, 72vw" unoptimized priority />
-        </div>
-        <SiteHeader active="/courses" />
-        <div className="catalog-intro catalog-wrap">
-          <PrivateCourses code={code} />
-          <div className="catalog-kicker">{labels.level}</div>
-          <h1 className="catalog-title">{labels.title} <em>{labels.subtitle}</em></h1>
-          <p className="catalog-description">{labels.description}</p>
-          <div className="catalog-links">
-            <a href="#curriculum" className="catalog-cta">{labels.action} <Arrow direction="down" /></a>
-            <Link href="/about" className="catalog-author">
-              <Image src={`${basePath}/about-irina/irina-studio.webp`} width={46} height={46} alt="" unoptimized />
-              <span><small>{labels.teacher}</small>{labels.author}</span>
-              <Arrow direction="out" />
-            </Link>
-          </div>
-        </div>
-        <span className="catalog-status">{labels.status}</span>
-      </div>
-      <Suspense fallback={<Curriculum code={code} />}>
-        <LinkedCurriculum key={code} code={code} />
-      </Suspense>
+      <h1 className="catalog-sr">{extra.catalog}</h1>
+      {courseIds.map((course) => {
+        const first = course === "manicure";
+        const info = first ? labels : extra.gel;
+        const panel = panelIds[course];
+        const active = selection?.course === course;
+        const photo = first ? "manicure" : "gel-polish";
+        return (
+          <article key={course} aria-labelledby={"title-" + course}>
+            <div className="catalog-hero" id={first ? "course-top" : "gel-polish"} tabIndex={-1}>
+              <div className="catalog-art">
+                <Image src={basePath + "/courses/" + photo + ".webp"} fill alt=""
+                  sizes="(max-width: 680px) 100vw, 72vw" unoptimized priority={first} />
+              </div>
+              {first && <SiteHeader active="/courses" />}
+              <div className="catalog-intro catalog-wrap">
+                {first && <PrivateCourses code={code} />}
+                <div className="catalog-kicker">{info.level}</div>
+                <h2 className="catalog-title" id={"title-" + course}>{info.title} <em>{info.subtitle}</em></h2>
+                <p className="catalog-description">{info.description}</p>
+                <div className="catalog-links">
+                  <button type="button" className="catalog-cta" id={"toggle-" + course}
+                    aria-controls={panel} aria-expanded={active} aria-describedby={"title-" + course}
+                    onClick={() => {
+                      if (active) return close();
+                      clearProgramLink();
+                      setSelection({ course });
+                    }}>
+                    {active ? extra.hide : labels.action} <Arrow direction={active ? "up" : "down"} />
+                  </button>
+                  <Link href="/about" className="catalog-author">
+                    <Image src={basePath + "/about-irina/irina-studio.webp"} width={46} height={46} alt="" unoptimized />
+                    <span><small>{labels.teacher}</small>{labels.author}</span>
+                    <Arrow direction="out" />
+                  </Link>
+                </div>
+              </div>
+              <span className="catalog-status">{labels.status}</span>
+            </div>
+            <section id={panel} className="catalog-curriculum catalog-wrap" tabIndex={-1} hidden={!active}
+              aria-labelledby={active ? "curriculum-title curriculum-name" : undefined}
+              onKeyDown={event => { if (event.key === "Escape") close(); }}>
+              {active && <Curriculum key={code + (selection.lessonId ?? "")} code={code} selection={selection} close={close} />}
+            </section>
+          </article>
+        );
+      })}
+      <footer className="catalog-footer catalog-wrap">
+        <Link href="/contacts">{labels.contact} <Arrow direction="out" /></Link>
+        <a href="#course-top">{labels.top} <Arrow direction="up" /></a>
+      </footer>
     </main>
   );
 }

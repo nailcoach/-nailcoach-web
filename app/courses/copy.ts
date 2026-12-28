@@ -56,3 +56,38 @@ export const copy = {
     contact: "Зв’язатися з нами", top: "Нагору",
   },
 };
+
+export const courseLabels = {
+  en: {
+    catalog: "Courses", hide: "Hide curriculum",
+    gel: {
+      level: "Course 02", title: "Gel polish", subtitle: "application",
+      description: "Explore how base, color and top coats work together. Learn to read product and lamp instructions, spot gaps in coverage and discuss possible causes of lifting.",
+      none: "No lessons found. Try a shorter search or a lesson number like GL04.2.",
+    },
+  },
+  ru: {
+    catalog: "Курсы", hide: "Скрыть программу",
+    gel: {
+      level: "Курс 02", title: "Покрытие", subtitle: "гель-лаком",
+      description: "Вы разберётесь, как сочетаются база, цвет и топ. Научитесь читать инструкции к материалам и лампе, замечать непрокрасы и разбирать возможные причины отслоек.",
+      none: "Уроки не найдены. Сократите запрос или введите номер урока, например GL04.2.",
+    },
+  },
+  es: {
+    catalog: "Cursos", hide: "Ocultar el programa",
+    gel: {
+      level: "Curso 02", title: "Esmaltado", subtitle: "semipermanente",
+      description: "Descubre cómo se combinan la base, el color y el top coat. Aprende a interpretar las instrucciones de los productos y la lámpara, detectar zonas sin cubrir y analizar las posibles causas de desprendimiento.",
+      none: "No se encontraron lecciones. Prueba con menos palabras o con un número de lección, por ejemplo GL04.2.",
+    },
+  },
+  uk: {
+    catalog: "Курси", hide: "Сховати програму",
+    gel: {
+      level: "Курс 02", title: "Покриття", subtitle: "гель-лаком",
+      description: "Ви дізнаєтеся, як поєднуються база, колір і топ. Навчитеся читати інструкції до матеріалів і лампи, помічати непрокриті ділянки та розбирати можливі причини відшарувань.",
+      none: "Уроків не знайдено. Скоротіть запит або введіть номер уроку, наприклад GL04.2.",
+    },
+  },
+};

@@ -1,0 +1,244 @@
+[
+  {
+    "id": "GL01",
+    "ru": "Введение и система гель-лака",
+    "en": "Introduction to the gel polish system",
+    "es": "Introducción al sistema de esmaltado semipermanente",
+    "uk": "Вступ до системи гель-лаку",
+    "lessons": [
+      {
+        "id": "GL01.1",
+        "ru": "Что клиент получит от покрытия",
+        "en": "What clients can expect from gel polish",
+        "es": "Qué puede esperar el cliente del esmaltado semipermanente",
+        "uk": "Чого клієнт може очікувати від покриття"
+      },
+      {
+        "id": "GL01.2",
+        "ru": "Как читать описание состава",
+        "en": "How to read a product’s ingredient list",
+        "es": "Cómo leer la lista de ingredientes de un producto",
+        "uk": "Як читати опис складу засобу"
+      },
+      {
+        "id": "GL01.3",
+        "ru": "Как различать системы гель-лака",
+        "en": "How to tell gel polish systems apart",
+        "es": "Cómo distinguir los sistemas de esmaltado semipermanente",
+        "uk": "Як розрізняти системи гель-лаку"
+      }
+    ]
+  },
+  {
+    "id": "GL02",
+    "ru": "Подготовка ногтевой пластины и адгезия",
+    "en": "Nail plate preparation and adhesion",
+    "es": "Preparación de la lámina ungueal y adherencia",
+    "uk": "Підготовка нігтьової пластини та адгезія",
+    "lessons": [
+      {
+        "id": "GL02.1",
+        "ru": "Подготовка ногтя и адгезия",
+        "en": "Nail preparation and adhesion",
+        "es": "Preparación de la uña y adherencia",
+        "uk": "Підготовка нігтя та адгезія"
+      },
+      {
+        "id": "GL02.2",
+        "ru": "Дегидратор и праймер",
+        "en": "Nail dehydrator and primer",
+        "es": "Deshidratador y primer",
+        "uk": "Дегідратор і праймер"
+      },
+      {
+        "id": "GL02.3",
+        "ru": "Когда исходные условия требуют уточнений",
+        "en": "When to ask for more background information",
+        "es": "Cuándo pedir más información sobre la situación inicial",
+        "uk": "Коли варто уточнити початкові умови"
+      }
+    ]
+  },
+  {
+    "id": "GL03",
+    "ru": "Базы и выравнивание",
+    "en": "Base coats and leveling",
+    "es": "Bases y nivelación",
+    "uk": "Бази та вирівнювання",
+    "lessons": [
+      {
+        "id": "GL03.1",
+        "ru": "Зачем нужна база и как сравнивать её свойства",
+        "en": "What a base coat does and how to compare different bases",
+        "es": "Para qué sirve la base y cómo comparar las propiedades de distintas bases",
+        "uk": "Навіщо потрібна база та як порівнювати властивості різних баз"
+      },
+      {
+        "id": "GL03.2",
+        "ru": "Что видно по блику и по профилю",
+        "en": "What the reflection and side profile reveal",
+        "es": "Qué revelan el reflejo de la luz y el perfil de la uña",
+        "uk": "Що можна побачити за відблиском і профілем нігтя"
+      }
+    ]
+  },
+  {
+    "id": "GL04",
+    "ru": "Цветное покрытие и техника нанесения",
+    "en": "Color coats and application techniques",
+    "es": "Capa de color y técnica de aplicación",
+    "uk": "Кольорове покриття й техніка нанесення",
+    "lessons": [
+      {
+        "id": "GL04.1",
+        "ru": "Цвет на кисти и след на поверхности",
+        "en": "Polish on the brush and the stroke it leaves",
+        "es": "El esmalte en el pincel y el trazo que deja",
+        "uk": "Гель-лак на пензлі та слід на поверхні"
+      },
+      {
+        "id": "GL04.2",
+        "ru": "Контур цвета и непрокрасы",
+        "en": "The color outline and gaps in coverage",
+        "es": "Contorno del color y zonas sin cubrir",
+        "uk": "Контур кольору й непрокриті ділянки"
+      }
+    ]
+  },
+  {
+    "id": "GL05",
+    "ru": "Лампы, полимеризация и дисперсия",
+    "en": "Lamps, curing and the inhibition layer",
+    "es": "Lámparas, polimerización y capa de inhibición",
+    "uk": "Лампи, полімеризація та дисперсійний шар",
+    "lessons": [
+      {
+        "id": "GL05.1",
+        "ru": "Инструкции к материалу и лампе",
+        "en": "Product and lamp instructions",
+        "es": "Instrucciones del producto y de la lámpara",
+        "uk": "Інструкції до матеріалу та лампи"
+      },
+      {
+        "id": "GL05.2",
+        "ru": "Дисперсия и маркировка топа",
+        "en": "The inhibition layer and top coat labeling",
+        "es": "Capa de inhibición y etiquetado del top coat",
+        "uk": "Дисперсійний шар і маркування топа"
+      }
+    ]
+  },
+  {
+    "id": "GL06",
+    "ru": "Топы, финиш и торцы",
+    "en": "Top coats, finishes and free edges",
+    "es": "Top coats, acabados y bordes libres",
+    "uk": "Топи, фініш і торці",
+    "lessons": [
+      {
+        "id": "GL06.1",
+        "ru": "Как выбрать финиш и оценить результат",
+        "en": "How to choose a finish and assess the result",
+        "es": "Cómo elegir el acabado y evaluar el resultado",
+        "uk": "Як вибрати фініш і оцінити результат"
+      },
+      {
+        "id": "GL06.2",
+        "ru": "Торец и границы правила о запечатывании",
+        "en": "When the rule about capping the free edge applies",
+        "es": "Cuándo se aplica la regla de sellar el borde libre",
+        "uk": "Торець і межі застосування правила запечатування"
+      }
+    ]
+  },
+  {
+    "id": "GL07",
+    "ru": "Затёки, отслойки и ошибки",
+    "en": "Flooding, lifting and application errors",
+    "es": "Desbordamientos, desprendimientos y errores de aplicación",
+    "uk": "Затікання, відшарування й помилки",
+    "lessons": [
+      {
+        "id": "GL07.1",
+        "ru": "Затёк. Когда его заметили?",
+        "en": "When did you notice the flooding?",
+        "es": "¿Cuándo se detectó el desbordamiento?",
+        "uk": "Коли помітили затікання?"
+      },
+      {
+        "id": "GL07.2",
+        "ru": "Отслойка. Как обсуждать возможные причины",
+        "en": "How to discuss possible causes of lifting",
+        "es": "Cómo hablar de las posibles causas del desprendimiento",
+        "uk": "Як обговорювати можливі причини відшарування"
+      }
+    ]
+  },
+  {
+    "id": "GL08",
+    "ru": "Снятие гель-лака",
+    "en": "Gel polish removal",
+    "es": "Retirada del esmalte semipermanente",
+    "uk": "Зняття гель-лаку",
+    "lessons": [
+      {
+        "id": "GL08.1",
+        "ru": "Снятие покрытия. Что говорит инструкция",
+        "en": "What the instructions say about removal",
+        "es": "Qué indican las instrucciones sobre la retirada del esmalte",
+        "uk": "Що сказано в інструкції про зняття покриття"
+      },
+      {
+        "id": "GL08.2",
+        "ru": "Фреза для снятия. Что можно узнать из описания",
+        "en": "What the description tells you about a removal bit",
+        "es": "Qué revela la descripción de una fresa para retirar el esmalte",
+        "uk": "Що можна дізнатися з опису фрези для зняття покриття"
+      },
+      {
+        "id": "GL08.3",
+        "ru": "Три цвета на типсе. Как читать результат",
+        "en": "Three colors on a practice tip and how to interpret the result",
+        "es": "Cómo interpretar el resultado de tres colores en una uña de práctica",
+        "uk": "Три кольори на типсі. Як оцінити результат"
+      },
+      {
+        "id": "GL08.4",
+        "ru": "Вторичный опил. Как разобрать ошибки после снятия",
+        "en": "Follow-up filing and how to review errors after removal",
+        "es": "Segundo limado y análisis de errores tras la retirada del esmalte",
+        "uk": "Повторне обпилювання. Як розібрати помилки після зняття покриття"
+      }
+    ]
+  },
+  {
+    "id": "GL09",
+    "ru": "Рабочий процесс и уход за инструментами",
+    "en": "Workflow and tool care",
+    "es": "Organización del trabajo y cuidado de las herramientas",
+    "uk": "Організація роботи та догляд за інструментами",
+    "lessons": [
+      {
+        "id": "GL09.1",
+        "ru": "Организация работы. Кисти и их назначение",
+        "en": "Organizing your work by brush type and purpose",
+        "es": "Organización del trabajo según el tipo de pincel y su función",
+        "uk": "Організація роботи. Пензлі та їхнє призначення"
+      },
+      {
+        "id": "GL09.2",
+        "ru": "Разбор времени. Сколько занимает выбор оттенка",
+        "en": "How much time does shade selection take?",
+        "es": "¿Cuánto tiempo lleva elegir el tono?",
+        "uk": "Скільки часу займає вибір відтінку?"
+      },
+      {
+        "id": "GL09.3",
+        "ru": "Итоговый разбор. Выбор системы и разговор с клиентом",
+        "en": "Final review of system selection and client communication",
+        "es": "Repaso final de la elección del sistema y la comunicación con el cliente",
+        "uk": "Підсумковий розбір. Вибір системи та розмова з клієнтом"
+      }
+    ]
+  }
+]
