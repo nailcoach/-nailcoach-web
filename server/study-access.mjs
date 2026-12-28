@@ -8,7 +8,40 @@ const sameDisplay = (a,b) => a.replace(/[Il]/g,"I") === b.replace(/[Il]/g,"I");
 const sizes = { "00.1":7, "00.2":8, "01.1":9, "02.2":9, "04.2":9, "04.4":10 };
 const string = x => typeof x === "string" && x.trim().length > 0;
 
+// Validate the content model separately from production enrollment. Each
+// exercise has exactly one review, linked by an ID within the same lesson.
+export function validStudyLessons(lessons) {
+  if (!Array.isArray(lessons) || !lessons.length) return false;
+  const lessonIds = new Set();
+  const ids = new Set();
+  for (const lesson of lessons) {
+    if (!string(lesson?.id) || !/^\d{2}\.\d+$/.test(lesson.id) || lessonIds.has(lesson.id) ||
+        !string(lesson.title) || !string(lesson.objective) ||
+        !Array.isArray(lesson.blocks) || !lesson.reinforcement?.keyPoints?.length) return false;
+    lessonIds.add(lesson.id);
+    const pending = new Set();
+    let count = 0;
+    for (const b of lesson.blocks) {
+      if (!string(b?.id) || !b.id.startsWith(lesson.id + "-") || ids.has(b.id) ||
+          !["text","question","practice","aiFeedback"].includes(b.type)) return false;
+      ids.add(b.id);
+      if (b.type === "question" && (b.answerFormat !== "singleChoice" || !string(b.explanation) ||
+          !Array.isArray(b.options) || !b.options.every(o => string(o?.id)) ||
+          b.options.filter(o => o.id === b.correctAnswer).length !== 1)) return false;
+      if (b.type === "practice") {
+        if (!Array.isArray(b.checklist) || !b.checklist.length || !b.checklist.every(string)) return false;
+        count++;
+        pending.add(b.id);
+      }
+      if (b.type === "aiFeedback" && !pending.delete(b.practiceBlockId)) return false;
+    }
+    if (!count || pending.size) return false;
+  }
+  return true;
+}
+
 // Nothing from this private payload is bundled with the static export.
+// Changing the engine never makes a draft packet accessible to students.
 export function decodePacket(encoded) {
   if (!encoded) return null;
   try {
@@ -17,25 +50,12 @@ export function decodePacket(encoded) {
     if (!validNumber(ownerNumber) || !Array.isArray(partnerNumbers) || !partnerNumbers.length ||
         partnerNumbers.length > 8 || !partnerNumbers.every(x => validNumber(x) &&
           sameDisplay(x, partnerNumbers[0]) && !sameDisplay(x, ownerNumber)) ||
-        !Array.isArray(lessons) || lessons.length !== Object.keys(sizes).length) return null;
-    const ids = new Set();
+        !validStudyLessons(lessons) || lessons.length !== Object.keys(sizes).length) return null;
     let questions = 0;
     for (const [i,lesson] of lessons.entries()) {
-      if (lesson.id !== Object.keys(sizes)[i] || !string(lesson.title) || !string(lesson.objective) ||
-          !Array.isArray(lesson.blocks) || lesson.blocks.length !== sizes[lesson.id] ||
-          !lesson.reinforcement?.keyPoints?.length || lesson.blocks.at(-2).type !== "practice" ||
-          lesson.blocks.at(-1).type !== "aiFeedback") return null;
-      for (const b of lesson.blocks) {
-        if (!string(b.id) || !b.id.startsWith(lesson.id + "-") || ids.has(b.id) ||
-            !["text","question","practice","aiFeedback"].includes(b.type)) return null;
-        ids.add(b.id);
-        if (b.type === "question") {
-          if (b.answerFormat !== "singleChoice" || !string(b.explanation) ||
-              b.options.filter(o => o.id === b.correctAnswer).length !== 1) return null;
-          questions++;
-        }
-        if (b.type === "practice" && !b.checklist?.length) return null;
-      }
+      if (lesson.id !== Object.keys(sizes)[i] || lesson.blocks.length !== sizes[lesson.id] ||
+          lesson.blocks.at(-2).type !== "practice" || lesson.blocks.at(-1).type !== "aiFeedback") return null;
+      questions += lesson.blocks.filter(b => b.type === "question").length;
     }
     return questions === 17 ? packet : null;
   } catch { return null; }

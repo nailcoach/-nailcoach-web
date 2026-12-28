@@ -13,15 +13,26 @@ function Items({ items }: { items: string[] }) {
   return <ul lang="ru">{items.map((item,i) => <li key={i}>{item}</li>)}</ul>;
 }
 
+function practiceLabel(lesson: Lesson, practiceId: string, t: Labels) {
+  const tasks = lesson.blocks.filter(b => b.type === "practice");
+  if (tasks.length < 2) return "";
+  const position = tasks.findIndex(b => b.id === practiceId) + 1;
+  return `${t.practice} ${position} ${t.of} ${tasks.length}`;
+}
+
 function Recap({ t, lesson, progress, session, disabled }: Reader) {
   const info = lesson.reinforcement;
   const remaining: { index: number; label: string }[] = [];
   lesson.blocks.forEach((block,index) => {
     if (block.type === "question" && !progress.answers[block.id]?.correct)
       remaining.push({ index, label: t.answer });
-    if (block.type === "practice" && (!progress.practice.trim() || progress.checks.length !== block.checklist.length))
-      remaining.push({ index, label: t.write });
-    if (block.type === "aiFeedback" && !progress.reviewed) remaining.push({ index, label: t.check });
+    if (block.type === "practice") {
+      const draft = progress.practices[block.id];
+      if (!draft.practice.trim() || draft.checks.length !== block.checklist.length)
+        remaining.push({ index, label: [practiceLabel(lesson,block.id,t),t.write].filter(Boolean).join(" · ") });
+    }
+    if (block.type === "aiFeedback" && !progress.practices[block.practiceBlockId].reviewed)
+      remaining.push({ index, label: [practiceLabel(lesson,block.practiceBlockId,t),t.check].filter(Boolean).join(" · ") });
   });
   return <>
     <h2>{t.summary}</h2>
@@ -69,37 +80,42 @@ function Block(props: Reader) {
       </div>}
     </>;
   }
-  if (block.type === "practice") return <section className="study-practice">
+  const practiceId = block.type === "practice" ? block.id : block.practiceBlockId;
+  const draft = progress.practices[practiceId];
+  const taskLabel = practiceLabel(lesson,practiceId,t);
+  if (block.type === "practice") return <section className="study-practice" data-practice-id={practiceId}>
+    {taskLabel && <p className="study-note">{taskLabel}</p>}
     <h2 lang="ru">{block.task}</h2>
     <ol lang="ru">{block.steps.map((step,i) => <li key={i}>{step}</li>)}</ol>
     <h3>{t.response}</h3>
     <label htmlFor="study-response" lang="ru">{block.responsePrompt}</label>
-    <textarea id="study-response" readOnly={locked} value={progress.practice} rows={6} maxLength={4000} dir="auto"
-      onChange={event => session.edit({ practice:event.target.value, reviewed:false })}
+    <textarea id="study-response" readOnly={locked} value={draft.practice} rows={6} maxLength={4000} dir="auto"
+      onChange={event => session.edit(practiceId,{ practice:event.target.value })}
       autoComplete="off" autoCorrect="off" spellCheck={false} aria-describedby="study-hint"/>
-    <p className="study-note" id="study-hint">{t.privacy} · {progress.practice.length} / 4000</p>
+    <p className="study-note" id="study-hint">{t.privacy} · {draft.practice.length} / 4000</p>
     <h3>{t.checklist}</h3>
     {block.checklist.map((item,i) => <label key={i} className="study-check" lang="ru">
-      <input type="checkbox" disabled={locked} checked={progress.checks.includes(i)}
-        onChange={event => session.edit({ checks:event.target.checked ? [...progress.checks,i] : progress.checks.filter(n=>n!==i), reviewed:false })}/>
+      <input type="checkbox" disabled={locked} checked={draft.checks.includes(i)}
+        onChange={event => session.edit(practiceId,{ checks:event.target.checked ? [...draft.checks,i] : draft.checks.filter(n=>n!==i) })}/>
       <span>{item}</span>
     </label>)}
     <h3>{t.criteria}</h3><Items items={block.completionCriteria}/>
     {!locked && <button className="study-button study-small" disabled={disabled} onClick={() => session.save()}>{t.save}</button>}
   </section>;
-  return <section className="study-review">
+  return <section className="study-review" data-practice-id={practiceId}>
+    {taskLabel && <p className="study-note">{taskLabel}</p>}
     <h2>{t.aiFeedback}</h2>
     <p className="study-box">{t.manual}</p>
-    {progress.practice.trim() && <>
+    {draft.practice.trim() && <>
       <h3>{t.yourWork}</h3>
-      <p className="study-text" dir="auto">{progress.practice}</p>
+      <p className="study-text" dir="auto">{draft.practice}</p>
     </>}
     <h3>{t.criteria}</h3>
     <p lang="ru">{block.inputPrompt}</p>
     <Items items={block.criteria}/>
     <ol lang="ru">{Object.values(block.resultFormat).map((item,i) => <li key={i}>{item}</li>)}</ol>
     <label className="study-check">
-      <input type="checkbox" disabled={locked} checked={progress.reviewed} onChange={event => session.edit({ reviewed:event.target.checked })}/>
+      <input type="checkbox" disabled={locked} checked={draft.reviewed} onChange={event => session.edit(practiceId,{ reviewed:event.target.checked })}/>
       <span>{t.reviewed}</span>
     </label>
   </section>;
@@ -110,13 +126,13 @@ export default function Study() {
   const t = copy[code];
   const course = courses[code];
   const [session] = useState(() => new StudySession());
-  const { state, library, lesson, error, busy, dirty } = useSyncExternalStore(session.subscribe, session.get, session.get);
+  const { state, library, lesson, error, busy, moving, dirty } = useSyncExternalStore(session.subscribe, session.get, session.get);
   useEffect(() => session.attach(), [session]);
   const progress = lesson && library?.records[lesson.id];
   const step = progress?.step ?? 0;
   const next = library && lesson && library.lessons[library.lessons.findIndex(l => l.id === lesson.id)+1];
   const disabled = busy || error === "conflict";
-  const locked = error === "conflict" || !!progress?.finishedAt;
+  const locked = moving || error === "conflict" || !!progress?.finishedAt;
   const status = busy ? "busy" : dirty ? "dirty" : "saved";
   return <main className="study-page" lang={code}>
     <div className="study-shell">

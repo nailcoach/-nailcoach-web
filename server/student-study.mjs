@@ -22,15 +22,31 @@ function reader(lesson) {
   return {...summary(lesson),blocks,reinforcement:lesson.reinforcement};
 }
 
+const tasks = lesson => lesson.blocks.filter(b => b.type === "practice");
+const emptyTask = () => ({practice:"", checks:[], reviewed:false});
+
+// Single-task records keep their original on-disk shape, including on rollback.
+// Never guess which task owns a legacy answer in a multi-task lesson.
+function draftFor(record, task, single) {
+  const entry = single ? record : record.practices?.[task.id];
+  if (!entry || entry.practice == null) return emptyTask();
+  return {practice:entry.practice,checks:entry.checks,reviewed:entry.reviewed};
+}
+
 function publicRecord(lesson, saved) {
-  const {revision,step,practice,checks,reviewed,finishedAt,updatedAt} = saved;
+  const {revision,step,finishedAt,updatedAt} = saved;
+  const blocks = tasks(lesson);
+  const single = blocks.length === 1;
+  const practices = Object.fromEntries(blocks.map(b => [b.id,draftFor(saved,b,single)]));
   const answers = {};
   for (const b of questions(lesson)) {
     const item = saved.answers[b.id];
     if (item) answers[b.id] = {option:item.option,correct:item.option === b.correctAnswer,
       attempts:item.attempts,explanation:b.explanation};
   }
-  return {revision,step,answers,practice,checks,reviewed,finishedAt,updatedAt};
+  return {revision,step,answers,practices,finishedAt,updatedAt,
+    // Allow an already-open tab running the previous reader to finish its lesson.
+    ...(single && practices[blocks[0].id])};
 }
 
 // Instructor and profile views expose aggregate activity only. Private
@@ -52,23 +68,47 @@ export function studyFields(student) {
     finished:lessons.filter(l => l.finishedAt).map(l => l.id),lessons}};
 }
 
+function completeTask(record, task, single) {
+  const {practice,checks,reviewed} = draftFor(record,task,single);
+  return Boolean(practice.trim() && reviewed === true && checks.length === task.checklist.length &&
+    task.checklist.every((_,i) => checks.includes(i)));
+}
+
 function update(record, lesson, body, now) {
-  const {action,step,practice,checks,reviewed,block,option} = body;
+  const {action,step,practiceId,practice,checks,reviewed,block,option} = body;
   let event;
   // Revisiting a finished trial may move the bookmark only.
   if (record.finishedAt && action !== "open" && action !== "save") return changed();
   if (action === "open") {
     event = {at:now,type:"open"};
   } else if (action === "save") {
-    const count = lesson.blocks.find(b => b.type === "practice").checklist.length;
-    if (!Number.isInteger(step) || step < 0 || step > lesson.blocks.length ||
-        typeof practice !== "string" || practice.length > 4000 || typeof reviewed !== "boolean" ||
-        !Array.isArray(checks) || checks.length > count || new Set(checks).size !== checks.length ||
-        checks.some(i => !Number.isInteger(i) || i < 0 || i >= count)) return invalid();
-    if (record.finishedAt && (practice !== record.practice || reviewed !== record.reviewed ||
-        checks.length !== count)) return changed();
-    if (reviewed && !record.reviewed) event = {at:now,type:"review"};
-    Object.assign(record,{step,practice,checks,reviewed});
+    if (!Number.isInteger(step) || step < 0 || step > lesson.blocks.length) return invalid();
+    // Navigation alone must not overwrite any drafts. One edit can affect
+    // only one block, even if the lesson contains many long responses.
+    if (["practiceId","practice","checks","reviewed"].some(k => Object.hasOwn(body,k))) {
+      const blocks = tasks(lesson);
+      const single = blocks.length === 1;
+      const task = single && practiceId === undefined ? blocks[0] : blocks.find(t => t.id === practiceId);
+      if (!task || typeof practice !== "string" || practice.length > 4000 || typeof reviewed !== "boolean" ||
+          !Array.isArray(checks) || checks.length > task.checklist.length ||
+          new Set(checks).size !== checks.length ||
+          checks.some(i => !Number.isInteger(i) || i < 0 || i >= task.checklist.length)) return invalid();
+      const before = draftFor(record,task,single);
+      const edited = practice !== before.practice || checks.length !== before.checks.length ||
+        checks.some(i => !before.checks.includes(i));
+      if (record.finishedAt && (edited || reviewed !== before.reviewed)) return changed();
+      if (!record.finishedAt) {
+        // A previous review cannot carry over to an edited response.
+        const next = {practice,checks,reviewed:reviewed && !(edited && before.reviewed)};
+        if (next.reviewed && !before.reviewed) event = {at:now,type:"review",practiceId:task.id};
+        if (single) Object.assign(record,next);
+        else {
+          record.practices ??= {};
+          record.practices[task.id] = next;
+        }
+      }
+    }
+    record.step = step;
   } else if (action === "answer") {
     const question = questions(lesson).find(q => q.id === block);
     if (!question?.options.some(o => o.id === option)) return invalid();
@@ -79,8 +119,8 @@ function update(record, lesson, body, now) {
   } else if (action === "finish") {
     // Finishing this trial never marks a graded lesson complete or grants
     // permission to practise. The AI/instructor checks are separate.
-    if (!record.practice.trim() || !record.reviewed ||
-        record.checks.length !== lesson.blocks.find(b => b.type === "practice").checklist.length ||
+    const blocks = tasks(lesson);
+    if (!blocks.length || !blocks.every(task => completeTask(record,task,blocks.length === 1)) ||
         !questions(lesson).every(q => record.answers[q.id]?.option === q.correctAnswer)) {
       return reply({error:"incomplete"},422);
     }
@@ -94,7 +134,7 @@ function update(record, lesson, body, now) {
 }
 
 const allowed = {
-  open:[], save:["revision","step","practice","checks","reviewed"],
+  open:[], save:["revision","step","practiceId","practice","checks","reviewed"],
   answer:["revision","block","option"], finish:["revision"],
 };
 export function createStudyHandler(origin, store, owner, packet) {
@@ -121,7 +161,8 @@ export function createStudyHandler(origin, store, owner, packet) {
     value.studyP1 ??= {};
     const previous = value.studyP1[lesson.id];
     if (action !== "open" && (!previous || previous.revision !== revision)) return changed();
-    const record = previous ?? {revision:0,step:0,practice:"",checks:[],reviewed:false,answers:{},
+    const record = previous ?? {revision:0,step:0,answers:{},
+      ...(tasks(lesson).length === 1 ? emptyTask() : {practices:{}}),
       questions:questions(lesson).length,finishedAt:null,history:[]};
     const now = Date.now();
     const error = update(record,lesson,body,now);

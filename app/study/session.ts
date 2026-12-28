@@ -1,9 +1,10 @@
 import { accountFetch } from "../visit-tracker";
 
 type Answer = { option: string; correct: boolean; attempts: number; explanation: string };
+type Practice = { practice: string; checks: number[]; reviewed: boolean };
 export type Progress = {
   revision: number; step: number; answers: Record<string, Answer>;
-  practice: string; checks: number[]; reviewed: boolean; finishedAt: number | null; updatedAt: number;
+  practices: Record<string, Practice>; finishedAt: number | null; updatedAt: number;
 };
 type Summary = { id: string; title: string; moduleId: string; objective: string; estimatedMinutes: number; steps: number };
 type Library = { number: string; lessons: Summary[]; records: Record<string, Progress> };
@@ -12,19 +13,24 @@ export type Lesson = Omit<Summary, "steps"> & {
     | { type: "text"; title: string; text: string }
     | { type: "question"; question: string; options: { id: string; text: string }[] }
     | { type: "practice"; task: string; steps: string[]; checklist: string[]; responsePrompt: string; completionCriteria: string[] }
-    | { type: "aiFeedback"; criteria: string[]; inputPrompt: string; resultFormat: Record<string,string> }
+    | { type: "aiFeedback"; practiceBlockId: string; criteria: string[]; inputPrompt: string; resultFormat: Record<string,string> }
   )>;
   reinforcement: { keyPoints: string[]; decisionRule: string; typicalMistake: string; completionCriterion: string };
 };
-type Change = Partial<Pick<Progress,"practice"|"checks"|"reviewed">>;
 type View = {
   state: "loading" | "failed" | "ready" | "denied";
-  library: Library | null; lesson: Lesson | null; busy: boolean; dirty: boolean;
+  library: Library | null; lesson: Lesson | null; busy: boolean; moving: boolean; dirty: string | null;
   error: "failure" | "conflict" | null;
 };
 
-const initial: View = { state: "loading", library: null, lesson: null, busy: false, dirty: false, error: null };
+const initial: View = { state: "loading", library: null, lesson: null, busy: false, moving: false, dirty: null, error: null };
 const url = (process.env.NEXT_PUBLIC_BASE_PATH ?? "") + "/api/study";
+
+function practiceAt(block: Lesson["blocks"][number] | undefined) {
+  if (block?.type === "practice") return block.id;
+  if (block?.type === "aiFeedback") return block.practiceBlockId;
+  return null;
+}
 
 async function request(body?: object) {
   const response = await accountFetch(url, {
@@ -73,9 +79,9 @@ export class StudySession {
       if (library && index.number !== library.number) { this.reset("denied"); return; }
       const stale = dirty && !force && lesson &&
         library?.records[lesson.id]?.revision !== index.records[lesson.id]?.revision;
-      const keep = dirty && !force;
+      const keep = !force && lesson && index.records[lesson.id] ? dirty : null;
       this.update({ state: "ready", library: keep ? library : index, error: stale || conflict ? "conflict" : null,
-        lesson: lesson && index.records[lesson.id] ? lesson : null, dirty: keep, busy: false });
+        lesson: lesson && index.records[lesson.id] ? lesson : null, dirty: keep, busy: false, moving: false });
       if (keep && !stale && !conflict) this.schedule();
     } catch (error) {
       if (version !== this.generation) return;
@@ -125,11 +131,15 @@ export class StudySession {
     window.clearTimeout(this.timer);
     this.timer = window.setTimeout(() => this.save(), 900);
   }
-  edit = (change: Change) => {
-    const { library, lesson } = this.view;
-    if (!library || !lesson) return;
-    const record = { ...library.records[lesson.id], ...change };
-    this.update({ library: { ...library, records: { ...library.records, [lesson.id]: record } }, dirty: true });
+  edit = (practiceId: string, change: Partial<Practice>) => {
+    const { library, lesson, state, moving, error } = this.view;
+    if (!library || !lesson || state !== "ready" || moving || error === "conflict") return;
+    const previous = library.records[lesson.id];
+    if (previous.finishedAt || practiceAt(lesson.blocks[previous.step]) !== practiceId) return;
+    const draft = { ...previous.practices[practiceId], ...change };
+    if (change.practice !== undefined || change.checks !== undefined) draft.reviewed = false;
+    const record = { ...previous, practices: { ...previous.practices, [practiceId]: draft } };
+    this.update({ library: { ...library, records: { ...library.records, [lesson.id]: record } }, dirty: practiceId });
     if (!this.view.error) this.schedule();
   };
   private moveTop() {
@@ -141,30 +151,37 @@ export class StudySession {
   private run(action: "open" | "save" | "answer" | "finish", fields: {
     lesson?: string; step?: number; block?: string; option?: string;
   }, close = false) {
-    const { library, lesson, error } = this.view;
+    const { library, lesson, error, dirty } = this.view;
     const id = fields.lesson ?? lesson?.id;
     if (!library || !id || this.inFlight || error === "conflict") return;
     const version = this.generation;
     const prev = library.records[id];
     const step = fields.step ?? prev?.step;
+    // The departing step owns the draft, even when jumping several tasks ahead.
+    // A clean navigation sends just the bookmark, never other tasks' responses.
+    if (dirty && (action !== "save" || lesson?.id !== id || practiceAt(lesson.blocks[prev.step]) !== dirty)) return;
+    const changes = dirty ? { practiceId: dirty, ...prev.practices[dirty] } : {};
     const send = {
       action, number: library.number, lesson: id,
       ...(action !== "open" && { revision: prev.revision }),
-      ...(action === "save" && { step, practice: prev.practice, checks: prev.checks, reviewed: prev.reviewed }),
+      ...(action === "save" && { step, ...changes }),
       ...(action === "answer" && { block: fields.block, option: fields.option }),
     };
     window.clearTimeout(this.timer);
     this.retryAction = () => this.run(action, fields, close);
-    this.update({ busy:true, error:null });
+    this.update({ busy:true, moving:close || fields.step != null, error:null });
     this.inFlight = request(send).then(result => {
       if (version !== this.generation) return;
       if (library.number !== result.number) throw 403;
-      if (!result.record || (action === "open" && result.lesson?.id !== id)) throw 503;
+      if (!result.record?.practices || (action === "open" && result.lesson?.id !== id)) throw 503;
       const latest = this.view.library?.records[id];
-      const changed = latest && latest !== prev && action === "save";
-      const record = changed ? { ...result.record, practice: latest.practice, checks: latest.checks, reviewed: latest.reviewed } : result.record;
-      this.update({ library: { ...library, records:{...library.records,[id]:record} }, dirty: !!changed,
-        lesson: close && !changed ? null : result.lesson ?? lesson });
+      // Typing can continue during autosave. Keep only a newer edit to this
+      // task, taking all other drafts and the latest revision from the server.
+      const changed = action === "save" && latest && latest !== prev ? this.view.dirty : null;
+      const record: Progress = result.record;
+      if (changed && latest) record.practices[changed] = latest.practices[changed];
+      this.update({ library: { ...library, records:{...library.records,[id]:record} }, dirty: changed,
+        lesson: close ? null : result.lesson ?? lesson });
       if (changed) this.schedule();
       if (action === "open" || close || fields.step != null) this.moveTop();
     }).catch(async error => {
@@ -179,7 +196,7 @@ export class StudySession {
     }).finally(() => {
       if (version !== this.generation) return;
       this.inFlight = null;
-      this.update({ busy:false });
+      this.update({ busy:false, moving:false });
     });
   }
   open = (lesson: string) => this.run("open",{lesson});

@@ -5,7 +5,7 @@ import { gzipSync } from "node:zlib";
 import { BlobPreconditionFailedError } from "@vercel/blob";
 import { digest, session, studentFile } from "../server/account-session.mjs";
 import { emailId } from "../server/student-password.mjs";
-import { decodePacket, provisionRoster, studyAccess } from "../server/study-access.mjs";
+import { decodePacket, provisionRoster, studyAccess, validStudyLessons } from "../server/study-access.mjs";
 import { createStudyHandler, studyFields } from "../server/student-study.mjs";
 
 const origin = "https://school.example";
@@ -26,7 +26,8 @@ function packetFor(a,b) {
         ...Array([3,4,4,4,4,4][i]).fill({type:"text",text:"Test reading"}),
         ...Array([2,2,3,3,3,4][i]).fill(quiz),
         {type:"practice",checklist:["Check"]},{type:"aiFeedback",criteria:["Test"]},
-      ].map((block,j) => ({...block,id:id+"-"+j})),
+      ].map((block,j) => ({...block,id:id+"-"+j,
+        ...(block.type==="aiFeedback" && {practiceBlockId:id+"-"+(j-1)})})),
     })) };
 }
 
@@ -187,4 +188,115 @@ test("concurrent updates preserve other fields and recheck a revoked session", a
   assert.deepEqual(rows.get(studentFile(pupil.id)).value.bookmarks,["test","new"]);
   conflictOnce(student => {student.sessions=[];});
   assert.equal((await request(pupil,open)).status,401);
+});
+
+function manyPractices(packet) {
+  const lesson = packet.lessons[0];
+  const tasks = [1,2,3,4].map(n => ({
+    id:lesson.id+"-task-"+n,type:"practice",checklist:Array(n).fill("Test criterion"),
+  }));
+  lesson.blocks = [
+    ...lesson.blocks.slice(0,-2), ...tasks,
+    // Feedback order does not determine which task it belongs to.
+    ...tasks.map(t=>({id:t.id+"-review",type:"aiFeedback",practiceBlockId:t.id})).reverse(),
+  ];
+  return {lesson,tasks};
+}
+
+test("each review must link to exactly one local practice block", async () => {
+  const {packet} = await fixture();
+  const {lesson,tasks} = manyPractices(packet);
+  assert.ok(validStudyLessons(packet.lessons));
+  const review = lesson.blocks.pop();
+  assert.equal(validStudyLessons(packet.lessons),false);
+  for (const id of [undefined,tasks[1].id,"another-lesson","__proto__"]) {
+    lesson.blocks.push({...review,practiceBlockId:id});
+    assert.equal(validStudyLessons(packet.lessons),false);
+    lesson.blocks.pop();
+  }
+  lesson.blocks.push(review);
+  tasks[0].checklist = [];
+  assert.equal(validStudyLessons(packet.lessons),false);
+});
+
+test("legacy drafts remain readable and writable by both versions of the reader", async () => {
+  const {owner,pin,request,packet,rows} = await fixture();
+  assert.ok(await pin());
+  const lesson = packet.lessons[0];
+  const task = lesson.blocks.at(-2);
+  const legacy = {practice:"Existing answer",checks:[0],reviewed:true};
+  const data = {...legacy,answers:{},revision:2,history:[],questions:2,step:4,updatedAt:123,finishedAt:null};
+  owner.row.studyP1 = {[lesson.id]:structuredClone(data)};
+  const read = (await request(owner)).data.records[lesson.id];
+  assert.deepEqual(read.practices[task.id],legacy);
+  assert.deepEqual(owner.row.studyP1[lesson.id],data);
+  const save = fields => request(owner,{action:"save",number:owner.number,lesson:lesson.id,step:5,...fields});
+  const modern = await save({...legacy,revision:2,practiceId:task.id,practice:"Updated",reviewed:false});
+  assert.equal(modern.data.record.practice,"Updated");
+  assert.equal(modern.data.record.practices[task.id].practice,"Updated");
+  const previous = await save({...legacy,practice:"Updated",revision:3});
+  assert.equal(previous.data.record.practices[task.id].reviewed,true);
+  const stored = rows.get(studentFile(owner.id)).value.studyP1[lesson.id];
+  assert.equal(stored.practice,"Updated");
+  assert.equal(stored.practices,undefined);
+});
+
+test("four tasks require separate drafts, checklists and reviews before completion", async () => {
+  const {pupil,owner,request,rows,packet,pin} = await fixture();
+  const {lesson,tasks} = manyPractices(packet);
+  assert.ok(await pin());
+  let revision;
+  async function act(action,fields={},status=200) {
+    const res = await request(pupil,{number:pupil.number,lesson:lesson.id,action,revision,...fields});
+    assert.equal(res.status,status);
+    if (status===200) revision = res.data.record.revision;
+    return res.data.record;
+  }
+  const first = await act("open");
+  assert.equal(Object.keys(first.practices).length,4);
+  assert.ok(!("practice" in first));
+  for (const q of lesson.blocks.filter(b=>b.type==="question")) {
+    await act("answer",{block:q.id,option:quiz.correctAnswer});
+  }
+  const fields = {step:2,practice:"Sample",checks:[0],reviewed:true};
+  for (const invalid of [
+    fields,{...fields,practiceId:"wrong"},{...fields,practiceId:"__proto__"},
+    {...fields,practiceId:tasks[0].id,checks:[1]},
+    {...fields,practiceId:tasks[0].id,reviewed:undefined},
+    {step:2,practices:{}},{step:2,practiceId:tasks[1].id},
+  ]) await act("save",invalid,400);
+  const expected = {};
+  for (const [i,task] of tasks.entries()) {
+    const draft = {practice:String(i)+"Я".repeat(3999),checks:task.checklist.map((_,j)=>j),reviewed:i!==3};
+    const before = revision;
+    expected[task.id] = draft;
+    const now = await act("save",{step:i+1,practiceId:task.id,...draft});
+    for (const [id,data] of Object.entries(expected)) assert.deepEqual(now.practices[id],data);
+    await act("save",{...fields,revision:before,practiceId:task.id},409);
+    await act("finish",{},422);
+  }
+  const restore = (await request(pupil)).data.records[lesson.id];
+  assert.deepEqual(restore.practices,expected);
+  assert.deepEqual((await request(owner)).data.records,{});
+  const nav = await act("save",{step:0});
+  assert.deepEqual(nav.practices,expected);
+  const patch = (i,extra) => act("save",{practiceId:tasks[i].id,step:3,...expected[tasks[i].id],...extra});
+  await patch(3,{reviewed:true});
+  const changed = await patch(0,{practice:"Edited"});
+  assert.equal(changed.practices[tasks[0].id].reviewed,false);
+  for (const task of tasks.slice(1)) assert.ok(changed.practices[task.id].reviewed);
+  await act("finish",{},422);
+  await patch(0,{practice:"Edited",reviewed:true});
+  await patch(2,{checks:[0]});
+  await patch(2,{checks:[0],reviewed:true});
+  await act("finish",{},422);
+  await patch(2,{reviewed:false});
+  await patch(2,{reviewed:true});
+  const done = await act("finish");
+  assert.ok(done.finishedAt);
+  await act("save",{practiceId:tasks[2].id,...fields},409);
+  assert.deepEqual((await act("save",{step:1})).practices,done.practices);
+  const overview = studyFields(rows.get(studentFile(pupil.id)).value);
+  assert.equal(overview.study.finished.length,1);
+  assert.doesNotMatch(JSON.stringify(overview),/Edited|ЯЯ|practiceId|practices/);
 });
