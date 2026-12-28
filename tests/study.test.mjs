@@ -7,6 +7,7 @@ import { digest, session, studentFile } from "../server/account-session.mjs";
 import { emailId } from "../server/student-password.mjs";
 import { decodeGelPacket, decodePacket, provisionRoster, studyAccess, validStudyLessons } from "../server/study-access.mjs";
 import { createStudyHandler, studyFields } from "../server/student-study.mjs";
+import { createAccountHandler } from "../server/student-account.mjs";
 
 const origin = "https://school.example";
 const email = "owner@example.org";
@@ -378,4 +379,31 @@ test("course 2 shares the exact roster but isolates progress, examples, feedback
   assert.deepEqual(summary.gelStudy.finished,[lesson]);
   assert.equal(summary.study,undefined);
   assert.doesNotMatch(JSON.stringify(summary),/Response|Example|Test solution/);
+});
+
+test("catalog links follow the pinned roster and never return personal data or lesson content", async () => {
+  const {owner,pupil,other,store,pin,packet,rows} = await fixture();
+  const account = createAccountHandler(origin,store,null,null,email,packet);
+  const view = async person => {
+    const res = await account(new Request(origin+"/api/account?view=courses", {
+      headers: { cookie:person?.cookie ?? "" },
+    }));
+    assert.equal(res.status,200);
+    assert.match(res.headers.get("cache-control"),/private, no-store/);
+    assert.equal(res.headers.get("vary"),"Cookie");
+    return res.json();
+  };
+  assert.deepEqual(await view(owner),{user:null});
+  assert.ok(await pin());
+  assert.deepEqual(await view(owner),{user:{verified:true,studyAccess:true,gelAccess:false}});
+  packet.gel = courseTwo();
+  for (const member of [owner,pupil]) {
+    assert.deepEqual(await view(member),{user:{verified:true,studyAccess:true,gelAccess:true}});
+  }
+  assert.deepEqual(await view(null),{user:null});
+  assert.deepEqual(await view(other),{user:null});
+  rows.get(studentFile(pupil.id)).value.verified = false;
+  rows.get(studentFile(owner.id)).value.sessions = [];
+  assert.deepEqual(await view(pupil),{user:null});
+  assert.deepEqual(await view(owner),{user:null});
 });

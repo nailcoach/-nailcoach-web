@@ -224,6 +224,12 @@ export function createAccountHandler(origin, store, sendMail = null, defer = nul
       return req.method === "GET" ? reply({ enabled: false }) : unavailable();
     }
     if (req.method === "GET") {
+      // The public catalog only needs the two entitlements, never a profile or lesson data.
+      if (new URL(req.url).searchParams.get("view") === "courses") {
+        const found = await current(req, store);
+        const allowed = found && await studyAccess(store,ownerEmail,packet,found.id,found.value);
+        return reply({ user: allowed ? { verified: true, studyAccess: true, gelAccess: !!packet.gel } : null });
+      }
       key ??= await loadSecret(store);
       const found = await current(req, store);
       return reply({ enabled: true, ...(sendMail && { mail: true }), user: found ? await accountProfile(found) : null });

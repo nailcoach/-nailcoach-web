@@ -8,6 +8,8 @@ import SiteHeader from "../site-header";
 import { Icon } from "../site-icon";
 import { type SiteLanguageCode, useSiteLanguage } from "../site-language";
 import { copy } from "./copy";
+import { gelLabels, gelTotal, trialTotal } from "../login/study-copy";
+import { accountFetch } from "../visit-tracker";
 import { countLabel, program, searchProgram } from "./program";
 
 const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
@@ -18,6 +20,90 @@ function Arrow({ direction }: { direction: "up" | "down" | "out" }) {
     <svg className={`catalog-arrow arrow-${direction}`} viewBox="0 0 24 24" aria-hidden="true">
       <path d={direction === "out" ? "M5 19 19 5M6 5h13v13" : "M12 3v17m-7-7 7 7 7-7"} />
     </svg>
+  );
+}
+
+const privateLabels = {
+  ru: { heading: "Мои курсы", access: "Закрытый доступ", account: "Уже учитесь? Открыть кабинет" },
+  uk: { heading: "Мої курси", access: "Закритий доступ", account: "Уже навчаєтеся? Відкрити кабінет" },
+  en: { heading: "My courses", access: "Private access", account: "Already learning? Open your account" },
+  es: { heading: "Mis cursos", access: "Acceso privado", account: "¿Ya estudias aquí? Abre tu cuenta" },
+};
+
+function PrivateCourses({ code }: { code: SiteLanguageCode }) {
+  const [access, setAccess] = useState<"none" | "first" | "both">("none");
+  const panel = useRef<HTMLElement>(null);
+  useEffect(() => {
+    let pending: AbortController | undefined;
+    const hide = () => {
+      pending?.abort();
+      // Also mask the links in Safari's back/forward snapshot.
+      if (panel.current) panel.current.hidden = true;
+    };
+    const refresh = async () => {
+      hide();
+      if (document.hidden) return;
+      const controller = new AbortController();
+      pending = controller;
+      const timeout = window.setTimeout(() => controller.abort(), 12000);
+      try {
+        const res = await accountFetch(basePath + "/api/account?view=courses", {
+          credentials: "same-origin", cache: "no-store", redirect: "error", signal: controller.signal,
+        });
+        const user = res.ok ? (await res.json()).user : null;
+        if (controller.signal.aborted) return;
+        if (user?.verified === true && user.studyAccess === true) {
+          setAccess(user.gelAccess === true ? "both" : "first");
+          if (panel.current) panel.current.hidden = false;
+        } else setAccess("none");
+      } catch {
+        if (controller === pending) setAccess("none");
+      } finally {
+        window.clearTimeout(timeout);
+      }
+    };
+    const restore = (e: PageTransitionEvent) => { if (e.persisted) void refresh(); };
+    const sync = (e: StorageEvent) => { if (!e.key || e.key === "nc-visit-enabled") void refresh(); };
+    const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel("nc-account") : null;
+    channel?.addEventListener("message", refresh);
+    window.addEventListener("storage", sync);
+    window.addEventListener("pagehide", hide);
+    window.addEventListener("pageshow", restore);
+    document.addEventListener("visibilitychange", refresh);
+    void refresh();
+    return () => {
+      pending?.abort();
+      pending = undefined;
+      channel?.close();
+      window.removeEventListener("storage", sync);
+      window.removeEventListener("pagehide", hide);
+      window.removeEventListener("pageshow", restore);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, []);
+
+  const t = privateLabels[code];
+  if (access === "none") return (
+    <Link href="/login/" prefetch={false} className="catalog-account">{t.account} <Arrow direction="out" /></Link>
+  );
+  const lessons = [
+    { title: copy[code].title + " " + copy[code].subtitle, url: "/study/", count: trialTotal },
+    ...(access === "both" ? [{ title: gelLabels[code].title, url: "/study/?course=gel", count: gelTotal }] : []),
+  ];
+  return (
+    <nav ref={panel} className="catalog-private" aria-label={t.heading}>
+      <div className="catalog-private-head">
+        <strong>{t.heading}</strong>
+        <span>{t.access} · RU</span>
+      </div>
+      {lessons.map((item, index) => (
+        <a key={item.url} href={basePath + item.url}>
+          <span className="catalog-private-index" aria-hidden="true">0{index + 1}</span>
+          <span>{item.title}<small>{countLabel(code, "lesson", item.count)}</small></span>
+          <Arrow direction="out" />
+        </a>
+      ))}
+    </nav>
   );
 }
 
@@ -147,6 +233,7 @@ export default function Catalog() {
         </div>
         <SiteHeader active="/courses" />
         <div className="catalog-intro catalog-wrap">
+          <PrivateCourses code={code} />
           <div className="catalog-kicker">{labels.level}</div>
           <h1 className="catalog-title">{labels.title} <em>{labels.subtitle}</em></h1>
           <p className="catalog-description">{labels.description}</p>
