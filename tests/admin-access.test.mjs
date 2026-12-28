@@ -578,3 +578,36 @@ test("only the newest five devices are active and expire after 90 days", async t
   deniedApp(await f.read(devices[1]));
   deniedApp(await f.app(sync, devices[5]));
 });
+
+test("mentor reviews require the same live owner grant and never enter student records", async t => {
+  const f = fixture(t);
+  const student = await f.confirmed(other);
+  const ownerAccount = await f.confirmed();
+  const full = await f.grant(ownerAccount.session);
+  const read = { action: "reviews" };
+  const draft = { action: "saveReview", course: "general", lang: "ru", lesson: "",
+    question: "Private question", answer: "Original", correction: "Replacement", source: "Lesson" };
+  const actions = [read, draft, ...["approveReview","reopenReview","dismissReview"].map(action => ({ action }))];
+  for (const action of actions) {
+    for (const cookie of ["", student.session, student.session + "; " + full.split("; ")[1]]) {
+      assert.equal((await f.req(cookie, action)).status, 403);
+    }
+    assert.equal((await f.req(ownerAccount.session, action)).status, 401);
+    assert.equal((await f.req(full, action, f.admin, {origin:"https://another.example"})).status, 403);
+  }
+  assert.deepEqual((await f.req(full, read)).body, {items:[]});
+  const before = structuredClone([...f.rows]);
+  const result = await f.req(full, draft);
+  assert.equal(result.status, 200);
+  const { id, version } = result.body.items[0];
+  const approve = { action:"approveReview", id, version };
+  assert.equal((await f.req(full, approve)).body.items[0].status, "approved");
+  assert.equal((await f.req(full, approve)).status, 409);
+  for (const [path, original] of before) assert.deepEqual(f.rows.get(path), original);
+  for (const data of [(await f.req(full, list)).body, (await f.req(student.session, undefined, f.account)).body]) {
+    assert.doesNotMatch(JSON.stringify(data), /Private question|Replacement/);
+  }
+  assert.equal((await f.req(full, read)).body.items[0].correction, draft.correction);
+  f.advance(901000);
+  for (const action of actions) assert.equal((await f.req(full, action)).status, 401);
+});

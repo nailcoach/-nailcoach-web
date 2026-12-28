@@ -5,8 +5,10 @@ import {
   cookie, current, digest, grantName, isId, isOwner, loadSecret, readCookie, reply, requestBody, studentFile,
 } from "./account-session.mjs";
 import { normalizeEmail } from "./student-password.mjs";
+import { mentorReviews } from "./mentor-reviews.mjs";
 import { directory, saveLearning } from "./student-admin-directory.mjs";
 
+const reviewActions = new Set(["reviews", "saveReview", "approveReview", "dismissReview", "reopenReview"]);
 const grantTTL = 15 * 60_000;
 const error = (message, status) => reply({ error: message }, status);
 const locked = req => req.method === "GET" ? reply({ state: "locked" }) : error("denied", 403);
@@ -52,8 +54,9 @@ export function createAdminHandler(origin, store, sendMail, ownerEmail) {
       return locked(req);
     }
     const body = await requestBody(req).catch(() => null);
-    if (!["send", "verify", "logout", "list", "lookup", "saveLearning"].includes(body?.action)) return error("invalid", 400);
-    const directoryAction = ["list", "lookup", "saveLearning"].includes(body.action);
+    const reviewing = reviewActions.has(body?.action);
+    const directoryAction = reviewing || ["list", "lookup", "saveLearning"].includes(body?.action);
+    if (!directoryAction && !["send", "verify", "logout"].includes(body?.action)) return error("invalid", 400);
     const found = await authorized(req, !directoryAction);
     if (!found) return locked(req);
     const { id, hash, etag, value } = found;
@@ -67,9 +70,10 @@ export function createAdminHandler(origin, store, sendMail, ownerEmail) {
       if (reads.length >= 40) return error("busy", 429);
       reads.push(now);
       const stillAuthorized = async () => Boolean(grantExpiry(req, await authorized(req, false)));
-      const result = body.action === "saveLearning"
-        ? await saveLearning(store, lookupKey, body, stillAuthorized, owner)
-        : await directory(store, lookupKey, body, owner);
+      let result;
+      if (reviewing) result = await mentorReviews(store, body, stillAuthorized);
+      else if (body.action === "saveLearning") result = await saveLearning(store, lookupKey, body, stillAuthorized, owner);
+      else result = await directory(store, lookupKey, body, owner);
       // Discard in-flight data if the session was closed meanwhile.
       if (result.error === "expired" || !await stillAuthorized()) return error("expired", 401);
       if (result.error) return error(result.error, result.error === "changed" ? 409 : 400);

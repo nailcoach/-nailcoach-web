@@ -7,6 +7,9 @@ import { accountFetch } from "../visit-tracker";
 import SiteHeader from "../site-header";
 import { useSiteLanguage, type SiteLanguageCode } from "../site-language";
 import { copy, type Labels } from "./copy";
+import { Statistics } from "./statistics";
+import { MentorReviews } from "./mentor-reviews";
+import { reviewCopy } from "./review-copy";
 import { fullName, Profiles, StudentCard, type Progress, type Row } from "./student-card";
 
 type Gate = { state: "locked" | "challenge" | "checking" | "unavailable" | "logoutFailed" }
@@ -16,7 +19,7 @@ type Shared = { lang: SiteLanguageCode; t: Labels; lock: () => void };
 const errors = ["denied", "expired", "invalidEmail", "invalidCode", "unavailable", "busy", "retryLater", "changed", "mailUnavailable"] as const;
 type Failure = (typeof errors)[number];
 
-async function request<T>(signal: AbortSignal, body?: Record<string, string | string[] | null>): Promise<T> {
+async function request<T>(signal: AbortSignal, body?: Record<string, string | number | string[] | null>): Promise<T> {
   const response = await accountFetch("/api/admin", {
     signal,
     cache: "no-store",
@@ -126,6 +129,8 @@ function searchText(value: string) {
 }
 
 function Directory({ lang, t, lock, logout }: Shared & { logout: () => void }) {
+  const [section, setSection] = useState<"students" | "stats" | "reviews">("students");
+  const headings = { students: t.students, stats: reviewCopy[lang].stats, reviews: reviewCopy[lang].title };
   const [list, setList] = useState<Page | null>(null);
   const [email, setEmail] = useState("");
   const [result, setResult] = useState<Row | null | undefined>();
@@ -213,7 +218,7 @@ function Directory({ lang, t, lock, logout }: Shared & { logout: () => void }) {
   function closeCard() {
     setSelected(null);
     // A successful edit changes the row ref and replaces its original trigger.
-    results.current?.querySelectorAll<HTMLButtonElement>(".admin-open")[opener.current]?.focus({ preventScroll: true });
+    if (section === "students") results.current?.querySelectorAll<HTMLButtonElement>(".admin-open")[opener.current]?.focus({ preventScroll: true });
   }
 
   const term = searchText(filter);
@@ -223,22 +228,37 @@ function Directory({ lang, t, lock, logout }: Shared & { logout: () => void }) {
     : result ? [result] : [];
   const searching = busy === "lookup" || result !== undefined;
   const stale = !!list && error === "changed";
+  const more = list?.cursor && <button className="admin-button admin-more" disabled={!!busy}
+    onClick={() => run("more", list.cursor!)}>{busy === "more" ? t.loading : t.more}</button>;
+  const pagination = list && <div className="admin-pagination">
+    <span role="status">{t.loaded} <strong>{list.rows.length.toLocaleString(lang)} / {list.total.toLocaleString(lang)}</strong></span>
+    {stale ? <>
+      <p role="alert">{t.changed}</p>
+      <button className="admin-button" onClick={() => run("list")}>{t.refresh}</button>
+    </> : more}
+  </div>;
   return <div className="admin-directory">
     <div className="admin-head">
       <div className="admin-wrap admin-heading">
         <div>
           <span className="admin-caption">{t.title}</span>
-          <h1>{t.students}</h1>
-          <p>{t.total} <strong className="admin-total">{list?.total.toLocaleString(lang) ?? "—"}</strong></p>
+          <h1>{headings[section]}</h1>
+          {section !== "reviews" && <p>{t.total} <strong className="admin-total">{list?.total.toLocaleString(lang) ?? "—"}</strong></p>}
         </div>
         <div className="admin-actions">
-          <button className="admin-button admin-refresh" onClick={() => run("list")} disabled={!!busy}><Icon name="refresh"/>{t.refresh}</button>
+          {section !== "reviews" && <button className="admin-button admin-refresh" onClick={() => run("list")} disabled={!!busy}><Icon name="refresh"/>{t.refresh}</button>}
           <button className="admin-button admin-logout" onClick={logout}><Icon name="logout"/>{t.logout}</button>
         </div>
       </div>
     </div>
-    <section className="admin-wrap admin-panel" aria-label={t.students}>
-      <div className="admin-controls">
+    <section className="admin-wrap admin-panel" aria-label={headings[section]}>
+      <nav className="admin-sections" aria-label={t.title}>
+        {(["students", "stats", "reviews"] as const).map(key =>
+          <button type="button" key={key} aria-pressed={section === key}
+            onClick={() => setSection(key)}>{headings[key]}</button>)}
+      </nav>
+      {section === "reviews" ? <MentorReviews lang={lang} lock={lock} request={request}/> : <>
+      {section === "students" && <div className="admin-controls">
         <form onSubmit={search} autoComplete="off">
           <label htmlFor="admin-email">{t.email}</label>
           <div className="admin-search">
@@ -254,23 +274,22 @@ function Directory({ lang, t, lock, logout }: Shared & { logout: () => void }) {
             <input id="admin-number" type="search" autoComplete="off" spellCheck="false" maxLength={340} value={filter}
               onChange={(event) => setFilter(event.target.value)} />
           </div>}
-      </div>
-      {error && !stale && <p className="admin-error" role="alert">{t[error]}</p>}
-      <div ref={results} aria-busy={!!busy}>
+      </div>}
+      {error && !stale && (section === "students" || error !== "invalidEmail") && <p className="admin-error" role="alert">{t[error]}</p>}
+      {section === "stats" ? <div aria-busy={!!busy}>
+        {stale && pagination}
+        {busy === "list" ? <p role="status" className="admin-message">{t.loading}</p>
+          : list && !stale && <Statistics rows={list.rows} total={list.total} lang={lang} more={more}
+            onSelect={row => { if (!busy) setSelected(row); }}/>}
+      </div> : <div ref={results} aria-busy={!!busy}>
         {busy === "lookup" || busy === "list" ? <p role="status" className="admin-message">{t.loading}</p>
           : visible.length ? <Profiles rows={visible} t={t} lang={lang} disabled={!!busy}
             open={row => { opener.current = visible.indexOf(row); setSelected(row); }}/>
           : !error && <p role="status" className="admin-message admin-empty">{searching ? t.none : term ? t.noMatch : t.empty}</p>}
-      </div>
-      {!searching && list && <div className="admin-pagination">
-        <span role="status">{t.loaded} <strong>{list.rows.length.toLocaleString(lang)} / {list.total.toLocaleString(lang)}</strong></span>
-        {stale ? <>
-          <p role="alert">{t.changed}</p>
-          <button className="admin-button" onClick={() => run("list")}>{t.refresh}</button>
-        </> : list.cursor && <button className="admin-button admin-more" disabled={!!busy}
-          onClick={() => run("more", list.cursor!)}>{busy === "more" ? t.loading : t.more}</button>}
       </div>}
-      <p className="admin-note">{t.note}</p>
+      {section === "students" && !searching && pagination}
+      {section === "students" && <p className="admin-note">{t.note}</p>}
+      </>}
     </section>
     {selected && <StudentCard row={selected} t={t} lang={lang} close={closeCard} save={saveLearning}
       refresh={() => { closeCard(); run("list"); }}/>}

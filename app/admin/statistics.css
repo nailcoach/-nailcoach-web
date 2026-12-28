@@ -1,0 +1,74 @@
+.nc-report {
+  --gap: clamp(16px, 2vw, 26px);
+  padding: var(--pad, 22px);
+  display: grid;
+  gap: var(--gap);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.nc-report section { min-width: 0; display: grid; align-content: start; gap: 13px; }
+.nc-report > section, .nc-report > section + div { border-top: 1px solid var(--line); padding-top: var(--gap); }
+.nc-report :is(h2, h3, ul, ol, p, dl, dd) { margin: 0; padding: 0; }
+.nc-report h2 { font: 500 clamp(22px, 2.1vw, 28px)/1.28 var(--serif); letter-spacing: -.02em; }
+.nc-report h2 strong { color: var(--wine); font: 650 .8em/1.2 var(--sans); margin-inline-start: .2em; }
+.nc-report :is(p, dt, small), .nc-report-courses article > span { color: var(--muted); font-size: 13px; }
+.nc-report p + p { margin-top: -7px; }
+.nc-report :is(p.nc-report-partial, p.nc-report-empty) { padding: 14px 16px; border-radius: 14px; background: #f7f1ec; }
+.nc-report-partial .admin-more { display: flex; margin-top: 12px; }
+.nc-report p.nc-report-partial { background: #fff2d8; color: #694417; }
+.nc-report-pair, .nc-report-courses, .nc-report-numbers {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--gap);
+}
+.nc-report-pair { column-gap: calc(var(--gap) * 1.6); }
+.nc-report-numbers { gap: 8px; }
+.nc-report-numbers > div { background: #f7efe9; padding: 12px 16px; border-radius: 14px; }
+.nc-report-numbers > div:last-child { background: #f4e5e8; }
+.nc-report-numbers dd { color: var(--wine); font: 600 28px/1.3 var(--sans); }
+.nc-report-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.nc-report button { color: var(--wine); cursor: pointer; font: 600 14px/1.4 var(--sans); background: transparent; border: 0; }
+.nc-range { display: flex; padding: 3px; border-radius: 32px; background: #f7efe9; }
+.nc-range button { border-radius: 30px; min-height: 39px; padding: 6px 13px; font-size: 13px; }
+.nc-range button[aria-pressed=true] { color: #fff; background: var(--wine); }
+.nc-report :is(ul, ol) { list-style: none; }
+.nc-report-chart { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; }
+.nc-report-chart li { display: grid; text-align: center; color: var(--muted); font-size: 12px; align-content: end; gap: 6px; }
+.nc-report-chart strong { color: var(--ink); font-size: 14px; }
+.nc-report-bar { display: flex; height: 100px; align-items: end; justify-content: center; border-bottom: 1px solid #e3d0c7;
+  background: linear-gradient(transparent 49%, #eee4dd 49%, #eee4dd 50%, transparent 50%); }
+.nc-report-bar i { width: min(65%, 34px); border-radius: 7px 7px 0 0; background: linear-gradient(#aa607b, var(--wine)); }
+.nc-report-courses { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.nc-report-courses article { display: flex; flex-direction: column; border-radius: 14px; padding: 16px; border: 1px solid var(--line); }
+.nc-report-courses h3 { font: 600 16px/1.4 var(--sans); text-wrap: pretty; }
+.nc-report-courses article > span { margin-block: 4px 15px; }
+.nc-report-courses dl { display: grid; gap: 6px; margin-block: auto 12px; }
+.nc-report-courses dl div, .nc-report-profile { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.nc-report-courses dd { font-weight: 650; }
+.nc-report ul > li + li { border-top: 1px solid var(--line); }
+.nc-report summary { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 10px; align-items: center; padding-block: 13px; font-size: 14px; cursor: pointer; list-style: none; }
+.nc-report summary::-webkit-details-marker { display: none; }
+.nc-report summary::after { content: ""; width: 7px; height: 7px; border: solid var(--wine); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); margin-right: 4px; }
+.nc-report details[open] > summary::after { transform: rotate(225deg); }
+.nc-report summary strong { color: var(--wine); white-space: nowrap; }
+.nc-report summary:focus-visible { outline: 2px solid var(--wine); }
+.nc-report details > ul { margin: 0 4px 14px; padding-inline: 12px; border-radius: 12px; background: #f8f1ec; }
+.nc-report-profile { width: 100%; padding: 11px 0; min-height: 46px; text-align: left; overflow-wrap: anywhere; }
+.nc-report-profile > span:nth-child(2) { font-size: 22px; }
+.nc-report-profile small { display: block; margin-top: 4px; font-weight: 400; }
+.nc-report-more { justify-self: start; min-height: 44px; padding-inline: 0; }
+.nc-report-profile:hover bdi, .nc-report-more:hover { text-decoration: underline; }
+@media (max-width: 1000px) {
+  .nc-report-courses { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 760px) {
+  .nc-report-pair { grid-template-columns: minmax(0, 1fr); }
+  .nc-report-pair section + section { border-top: 1px solid var(--line); padding-top: var(--gap); }
+}
+@media (max-width: 530px) {
+  .nc-report-numbers > div { padding: 11px 12px; display: flex; flex-direction: column; justify-content: space-between; }
+  .nc-report-courses { grid-template-columns: minmax(0, 1fr); }
+  .nc-report-courses dl { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 5px 12px; }
+  .nc-report-chart li { font-size: clamp(10px, 2.85vw, 12px); }
+  .nc-report-chart strong { font-size: 12px; }
+}
