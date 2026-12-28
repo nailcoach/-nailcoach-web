@@ -56,7 +56,31 @@ async function run(store, owner) {
   const before = await snapshot(store, owner);
   if (before.stop) return "stopped " + before.stop;
   if (before.records.length === 2) return "remaining=2 verified=2 owner=1";
-  return "audit matched=6 protected=2 emptyLegacyTests=4 plan=" + before.fingerprint;
+  if (before.fingerprint !== "2lCZ2HVeYoHO9Bny7_lCYswN1ylorhKlZ_nQtQVj218" || before.records.length !== 6) return "stopped stale roster";
+  const protectedRows = before.records.slice(0, 2);
+  const selected = before.records.slice(2);
+  let removed = 0;
+  for (const [i, record] of selected.entries()) {
+    if (Date.now() >= expires || expected.indexOf(keyFor(record.id)) !== i + 2 ||
+        protectedRows.some(row => row.id === record.id) || record.path !== "students/v1/" + record.id + ".json") {
+      return "stopped guard removed=" + removed;
+    }
+    const live = await store.read(record.path, { forUpdate: true });
+    if (live?.etag !== record.etag || digest(JSON.stringify(live.value)) !== record.version) {
+      return "stopped concurrent edit removed=" + removed;
+    }
+    await store.remove(record.path, record.etag);
+    removed++;
+  }
+  for (let attempt = 0; attempt < 4; attempt++) {
+    if (attempt) await new Promise(resolve => setTimeout(resolve, 1500));
+    const after = await snapshot(store, owner);
+    if (after.records?.length === 2 && after.records.every((row, i) =>
+      row.id === protectedRows[i].id && row.bookmarks === protectedRows[i].bookmarks)) {
+      return "removed=" + removed + " remaining=2 verified=2 owner=1 bookmarks=preserved";
+    }
+  }
+  return "removed=" + removed + " recheck required";
 }
 
 if (process.env.VERCEL_ENV === "production" && process.env.VERCEL_GIT_COMMIT_REF === "main" &&
