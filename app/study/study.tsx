@@ -26,11 +26,33 @@ function practiceLabel(lesson: Lesson, practiceId: string, t: Labels) {
   return `${t.practice} ${position} ${t.of} ${tasks.length}`;
 }
 
-function pendingSteps(lesson: Lesson, progress: Progress, t: Labels) {
+const questionLabels = {
+  en: { fresh: "Answer the question", retry: "Try again", check: "Check your answer", first: "Suggested step" },
+  ru: { fresh: "Ответить на вопрос", retry: "Попробовать ещё раз", check: "Проверить ответ", first: "Начните с шага" },
+  uk: { fresh: "Відповісти на запитання", retry: "Спробувати ще раз", check: "Перевірити відповідь", first: "Почніть із кроку" },
+  es: { fresh: "Responder la pregunta", retry: "Volver a intentarlo", check: "Revisar la respuesta", first: "Empieza por el paso" },
+};
+
+function pendingSteps(lesson: Lesson, progress: Progress, t: Labels, code: SiteLanguageCode) {
   const remaining: { index: number; label: string }[] = [];
+  const words = questionLabels[code];
+  let attempts = 0;
+  let suggested = "";
   lesson.blocks.forEach((block,index) => {
-    if (block.type === "question" && !progress.answers[block.id]?.correct)
-      remaining.push({ index, label: t.answer });
+    if (block.type === "question") {
+      const answer = progress.answers[block.id];
+      if (answer?.correct === true) return;
+      const retry = answer?.correct === false && Number.isSafeInteger(answer.attempts) &&
+        answer.attempts > 0 && block.options.some(option => option.id === answer.option);
+      const label = retry ? [words.retry, t.attempts + " " + answer.attempts].join(" · ")
+        : answer ? words.check : words.fresh;
+      remaining.push({ index, label });
+      // Prefer the unresolved question with most attempts. Keep ties in lesson order.
+      if (!progress.finishedAt && retry && answer.attempts > attempts) {
+        suggested = words.first + " " + (index + 1);
+        attempts = answer.attempts;
+      }
+    }
     if (block.type === "practice") {
       const draft = progress.practices[block.id];
       if (!draft.practice.trim() || draft.checks.length !== block.checklist.length)
@@ -39,12 +61,12 @@ function pendingSteps(lesson: Lesson, progress: Progress, t: Labels) {
     if (block.type === "aiFeedback" && !progress.practices[block.practiceBlockId].reviewed)
       remaining.push({ index, label: [practiceLabel(lesson,block.practiceBlockId,t),t.check].filter(Boolean).join(" · ") });
   });
-  return remaining;
+  return { remaining, suggested };
 }
 
 function Recap({ t, lesson, progress, session, disabled, code }: Reader) {
   const info = lesson.reinforcement;
-  const remaining = pendingSteps(lesson,progress,t);
+  const { remaining, suggested } = pendingSteps(lesson,progress,t,code);
   return <>
     <h2>{t.summary}</h2>
     {lesson.visual && progress.exampleAnswer && <VisualStep visual={lesson.visual} code={code} step={progress.step} checked/>}
@@ -59,6 +81,7 @@ function Recap({ t, lesson, progress, session, disabled, code }: Reader) {
       </>
         : remaining.length ? <>
           <h3>{t.needed}</h3>
+          {suggested && <p className="study-note">{suggested}</p>}
           {remaining.map(({ index, label }) => <button key={index} disabled={disabled}
             className="study-fix" onClick={() => session.save(index)}>{t.step} {index + 1} · {label} →</button>)}
         </> : <button className="study-button study-finish" disabled={disabled} onClick={session.finish}>{t.finish}</button>}
@@ -196,10 +219,10 @@ export default function Study() {
   const disabled = busy || error === "conflict";
   const locked = moving || error === "conflict" || !!progress?.finishedAt;
   const pending = lesson && progress && !progress.finishedAt && step < lesson.blocks.length
-    ? pendingSteps(lesson,progress,t) : null;
-  const pendingList = lesson && pending && pending.length > 0 && <details className="study-pending" key={"pending-"+step}>
-    <summary>{draftLabels[code].left} · {pending.length}</summary>
-    {pending.map(({index,label}) => <button key={index} className="study-fix" disabled={disabled || index === step}
+    ? pendingSteps(lesson,progress,t,code) : null;
+  const pendingList = lesson && pending && pending.remaining.length > 0 && <details className="study-pending" key={"pending-"+step}>
+    <summary>{draftLabels[code].left} · {pending.remaining.length}{pending.suggested && " · " + pending.suggested}</summary>
+    {pending.remaining.map(({index,label}) => <button key={index} className="study-fix" disabled={disabled || index === step}
       aria-current={index === step ? "step" : undefined} onClick={() => session.save(index)}>
       {t.step} {index + 1} · {label} {index !== step && "→"}
     </button>)}
