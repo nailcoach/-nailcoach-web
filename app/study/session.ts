@@ -24,12 +24,13 @@ export type Lesson = Omit<Summary, "steps"> & {
   reinforcement: { keyPoints: string[]; decisionRule: string; typicalMistake: string; completionCriterion: string };
 };
 type View = {
+  comparison?: { saved: Library; canSave: boolean };
   state: "loading" | "failed" | "ready" | "denied";
   library: Library | null; lesson: Lesson | null; busy: boolean; moving: boolean; dirty: string | null;
   error: "failure" | "conflict" | null;
 };
 
-const initial: View = { state: "loading", library: null, lesson: null, busy: false, moving: false, dirty: null, error: null };
+const initial: View = { comparison: undefined, state: "loading", library: null, lesson: null, busy: false, moving: false, dirty: null, error: null };
 const url = (process.env.NEXT_PUBLIC_BASE_PATH ?? "") + "/api/study";
 
 function practiceAt(block: Lesson["blocks"][number] | undefined) {
@@ -87,24 +88,53 @@ export class StudySession {
   private async validate(force = false, conflict = false) {
     const version = ++this.generation;
     const { library, lesson, dirty } = this.view;
-    this.update({ state: "loading" });
+    window.clearTimeout(this.timer);
+    this.update({ state: "loading", comparison: undefined });
     try {
       const index: Library = await request(this.book);
-      if (version !== this.generation) return;
+      if (version !== this.generation || document.hidden) return;
       if (!index.number || !index.lessons?.length || this.book !== index.course) throw 403;
       if (library && index.number !== library.number) { this.reset("denied"); return; }
-      const stale = dirty && !force && lesson &&
-        library?.records[lesson.id]?.revision !== index.records[lesson.id]?.revision;
-      const keep = !force && lesson && index.records[lesson.id] ? dirty : null;
-      this.update({ state: "ready", library: keep ? library : index, error: stale || conflict ? "conflict" : null,
-        lesson: lesson && index.records[lesson.id] ? lesson : null, dirty: keep, busy: false, moving: false });
-      if (keep && !stale && !conflict) this.schedule();
+      const previous = lesson && library?.records[lesson.id];
+      const current = lesson && index.records[lesson.id];
+      const keep = !force && lesson ? dirty : null;
+      const stale = keep && previous?.revision !== current?.revision;
+      const error = stale || conflict ? "conflict" : null;
+      // A 409 alone never authorizes displaying a different account's data.
+      // Compare this task only, after matching the account and course above.
+      const comparison = error === "conflict" && keep && previous && current &&
+        index.lessons.some(item => item.id === lesson?.id) &&
+        current.practices[keep] && previous.practices[keep]
+        ? { saved: index, canSave: !current.finishedAt &&
+            Number.isSafeInteger(current.revision) && current.revision >= previous.revision }
+        : undefined;
+      this.update({ state: "ready", library: keep ? library : index, error, comparison,
+        lesson: lesson && (keep || current) ? lesson : null, dirty: keep, busy: false, moving: false });
+      if (keep && !error) this.schedule();
+      if (comparison && !document.hidden) this.moveTop();
     } catch (error) {
       if (version !== this.generation) return;
       if (error === 401 || error === 403) this.reset("denied");
       else this.update({ state: "failed" });
     }
   }
+  saveMyDraft = () => {
+    const { state, library, lesson, dirty, error, busy, comparison } = this.view;
+    if (state !== "ready" || !library || !lesson || !dirty || busy || this.inFlight ||
+        error !== "conflict" || !comparison?.canSave || document.hidden) return;
+    const latest = comparison.saved;
+    const previous = library.records[lesson.id];
+    const server = latest.records[lesson.id];
+    if (latest.number !== library.number || latest.course !== library.course ||
+        !server?.practices[dirty] || practiceAt(lesson.blocks[previous.step]) !== dirty) return;
+    // Use the revision the learner just saw. Another change will cause
+    // another comparison. Never carry the attestation over to new text.
+    const mine = { ...previous.practices[dirty], reviewed: false };
+    const record = { ...server, step: previous.step, practices: { ...server.practices, [dirty]: mine } };
+    this.update({ error: null, comparison: undefined,
+      library: { ...latest, records: { ...latest.records, [lesson.id]: record } } });
+    this.save(previous.step);
+  };
   reload = () => { void this.validate(true); };
   reconnect = () => { void this.validate(); };
   retry = () => this.retryAction?.();
@@ -114,6 +144,7 @@ export class StudySession {
       // Mask synchronously before the browser can take a back/forward snapshot.
       document.querySelector(".study-private")?.setAttribute("hidden", "");
       if (this.view.dirty && !this.inFlight) this.save();
+      window.clearTimeout(this.timer);
       this.update({ state: "loading" });
       if (!this.inFlight) ++this.generation;
     };
@@ -161,7 +192,7 @@ export class StudySession {
   private moveTop() {
     window.requestAnimationFrame(() => {
       document.querySelector(".study-page")?.scrollTo(0,0);
-      document.querySelector<HTMLElement>(".study-private h1")?.focus({ preventScroll:true });
+      document.querySelector<HTMLElement>(".study-compare h2, .study-private h1")?.focus({ preventScroll:true });
     });
   }
   private run(action: "open" | "save" | "answer" | "finish", fields: {

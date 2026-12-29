@@ -7,6 +7,7 @@ import { useSiteLanguage } from "../site-language";
 import { copy as courses } from "../courses/copy";
 import { bookLabels, books, bookUrl } from "../login/study-copy";
 import { copy, type Labels } from "./copy";
+import { DraftComparison, draftLabels } from "./draft-comparison";
 import { practiceLabels, PracticeReview } from "./practice-review";
 import { resumeLesson, reviewCount } from "./recall";
 import { StudySession, type Lesson, type Progress } from "./session";
@@ -23,8 +24,7 @@ function practiceLabel(lesson: Lesson, practiceId: string, t: Labels) {
   return `${t.practice} ${position} ${t.of} ${tasks.length}`;
 }
 
-function Recap({ t, lesson, progress, session, disabled }: Reader) {
-  const info = lesson.reinforcement;
+function pendingSteps(lesson: Lesson, progress: Progress, t: Labels) {
   const remaining: { index: number; label: string }[] = [];
   lesson.blocks.forEach((block,index) => {
     if (block.type === "question" && !progress.answers[block.id]?.correct)
@@ -37,6 +37,12 @@ function Recap({ t, lesson, progress, session, disabled }: Reader) {
     if (block.type === "aiFeedback" && !progress.practices[block.practiceBlockId].reviewed)
       remaining.push({ index, label: [practiceLabel(lesson,block.practiceBlockId,t),t.check].filter(Boolean).join(" · ") });
   });
+  return remaining;
+}
+
+function Recap({ t, lesson, progress, session, disabled }: Reader) {
+  const info = lesson.reinforcement;
+  const remaining = pendingSteps(lesson,progress,t);
   return <>
     <h2>{t.summary}</h2>
     <Items items={progress.keyPoints ?? info.keyPoints}/>
@@ -134,8 +140,37 @@ export default function Study() {
   const t = copy[code];
   const course = courses[code];
   const [session] = useState(() => new StudySession());
-  const { state, library, lesson, error, busy, moving, dirty } = useSyncExternalStore(session.subscribe, session.get, session.get);
+  const { state, library, lesson, error, busy, moving, dirty, comparison } = useSyncExternalStore(session.subscribe, session.get, session.get);
   useEffect(() => session.attach(), [session]);
+  useEffect(() => {
+    if (!dirty) return;
+    // Client-side links can unmount the reader without firing beforeunload.
+    let approved = false;
+    const warn = (event: BeforeUnloadEvent) => {
+      if (approved || !session.get().dirty) return;
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    const guard = (event: MouseEvent) => {
+      if (!session.get().dirty || event.defaultPrevented || event.metaKey || event.ctrlKey ||
+          event.altKey || event.shiftKey || event.button !== 0 || !(event.target instanceof Element)) return;
+      const link = event.target.closest<HTMLAnchorElement>(".study-page a[href]");
+      if (!link || link.hasAttribute("download") || (link.target && link.target !== "_self")) return;
+      if (!window.confirm(draftLabels[code].leave)) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+      approved = true;
+      window.setTimeout(() => { approved = false; }, 0);
+    };
+    window.addEventListener("beforeunload",warn);
+    document.addEventListener("click",guard,true);
+    return () => {
+      window.removeEventListener("beforeunload",warn);
+      document.removeEventListener("click",guard,true);
+    };
+  },[dirty,code,session]);
   const detail = library?.course ? bookLabels(library.course, code) : undefined;
   const base = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
   const available = library?.available ?? (library?.gelAvailable ? ["gel"] : []);
@@ -145,6 +180,8 @@ export default function Study() {
   const next = library && lesson && library.lessons[library.lessons.findIndex(l => l.id === lesson.id)+1];
   const disabled = busy || error === "conflict";
   const locked = moving || error === "conflict" || !!progress?.finishedAt;
+  const pending = lesson && progress && !progress.finishedAt && step < lesson.blocks.length
+    ? pendingSteps(lesson,progress,t) : null;
   const status = busy ? "busy" : dirty ? "dirty" : "saved";
   return <main className="study-page" lang={code}>
     <div className="study-shell">
@@ -168,7 +205,11 @@ export default function Study() {
           </details>}
           <span>{t.access}</span>
         </div>
-        {error && <div className="study-error" role="alert">
+        {comparison && lesson && progress && dirty ?
+          <DraftComparison code={code} lesson={lesson} practiceId={dirty} mine={progress.practices[dirty]}
+            saved={comparison.saved.records[lesson.id].practices[dirty]} canSave={comparison.canSave}
+            restore={session.saveMyDraft} reload={session.reload}/>
+          : error && <div className="study-error" role="alert">
           <p>{t[error]}</p>
           <button className="study-button" disabled={busy} onClick={error === "conflict" ? session.reload : session.retry}>
             {error === "conflict" ? t.reload : t.retry}
@@ -191,6 +232,14 @@ export default function Study() {
             <progress aria-label={t.step} value={step+1} max={lesson.blocks.length+1}/>
             {progress.finishedAt && <p className="study-readonly">✓ {t.readOnly}</p>}
             {step === 0 && <p className="study-objective" lang="ru">{lesson.objective}</p>}
+            {pending && pending.length > 0 && <details className="study-pending" key={"pending-"+step}>
+              <summary>{draftLabels[code].left} · {pending.length}</summary>
+              {pending.map(({index,label}) => <button key={index} className="study-fix" disabled={disabled || index === step}
+                aria-current={index === step ? "step" : undefined} onClick={() => session.save(index)}>
+                {t.step} {index + 1} · {label} {index !== step && "→"}
+              </button>)}
+              <button className="study-fix" disabled={disabled} onClick={() => session.save(lesson.blocks.length)}>{t.summary} →</button>
+            </details>}
             <PracticeReview key={lesson.id} code={code} lesson={lesson} progress={progress} disabled={disabled || !!dirty || !!error}/>
             <Block key={step} detail={detail} locked={locked} lesson={lesson} progress={progress} t={t} session={session} disabled={disabled}/>
             <nav className="study-navigation" aria-label={t.step}>
