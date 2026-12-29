@@ -1,3 +1,6 @@
+import { createAdminHandler } from "../server/admin.mjs";
+import { bindEmail } from "../server/student-contact.mjs";
+import { provisionExtraSeat } from "../server/study-invite.mjs";
 import assert from "node:assert/strict";
 import { createCipheriv, createHash, randomBytes, randomUUID } from "node:crypto";
 import test from "node:test";
@@ -752,4 +755,94 @@ test("a broken bookmark is repaired only on explicit open, preserving work and i
       assert.equal((await act({action:"open"})).data.record.revision,saved.revision);
     }
   }
+});
+
+async function inviteFixture() {
+  const f = await studyViews();
+  f.rows.delete(studentFile(f.other.id));
+  const key = (await f.store.read("configuration/v1/password-lookup.json")).value.secret;
+  const address = "extra@example.invalid";
+  const extra = await f.add(emailId(address,key));
+  const now = Date.now();
+  Object.assign(extra.row,{ firstName:"Example",lastName:"Learner",registeredAt:now-3000 });
+  await bindEmail(extra.row,extra.id,address,key);
+  const commit = "a".repeat(40);
+  const request = {commit, names:["example"], cutoff:now-1000};
+  const core = (await f.store.read(roster)).value;
+  const invite = (override={}, store=f.store) =>
+    provisionExtraSeat(store,core,{...request,...override},commit,now);
+  return {...f,extra,invite,now};
+}
+
+test("private invitation pins one existing learner across the library without exposing the admin panel", async () => {
+  const {invite,store,owner,pupil,extra,read,packet,request,add,rows} = await inviteFixture();
+  assert.equal((await read(extra,"course=gel")).status,403);
+  const snapshot = structuredClone(rows);
+  assert.equal((await invite()).id,extra.id);
+  assert.equal((await invite()).id,extra.id);
+  assert.equal(rows.size,snapshot.size+1);
+  for (const [path,entry] of snapshot) assert.deepEqual(rows.get(path),entry);
+  const added = [...rows.keys()].find(k => !snapshot.has(k));
+  assert.deepEqual(Object.keys(rows.get(added).value),["binding"]);
+  const student = createAccountHandler(origin,store,async()=>{},null,email,packet);
+  const headers = {cookie:extra.cookie,origin,"content-type":"application/json"};
+  const admin = createAdminHandler(origin,store,async()=>{},email);
+  assert.deepEqual(await (await admin(new Request(origin+"/api/admin",{headers}))).json(),{state:"locked"});
+  assert.equal((await admin(new Request(origin+"/api/admin",{method:"POST",headers,body:'{"action":"list"}'}))).status,403);
+  for (const suffix of ["","?view=courses"]) {
+    const {user} = await (await student(new Request(origin+"/api/account"+suffix,{headers}))).json();
+    assert.ok(user.studyAccess && user.gelAccess && user.modelingAccess && user.strengtheningAccess);
+    assert.ok(!user.owner);
+  }
+  const later = await add(opaque());
+  Object.assign(later.row,{firstName:"Example",lastName:"Learner",registeredAt:Date.now()});
+  for (const query of ["","course=gel","course=modeling","course=strengthening"]) {
+    for (const person of [owner,pupil,extra]) assert.equal((await read(person,query)).status,200);
+    assert.equal((await read(later,query)).status,403);
+    const lesson = (await read(extra,query)).data.lessons[0].id;
+    assert.equal((await request(extra,{action:"open",lesson,number:extra.number},{},
+      "POST",undefined,"?"+query)).status,200);
+    assert.ok((await read(extra,query)).data.records[lesson]);
+    for (const person of [owner,pupil]) assert.deepEqual((await read(person,query)).data.records,{});
+  }
+  extra.row = rows.get(studentFile(extra.id)).value;
+  extra.row.verified = false;
+  assert.equal((await read(extra,"course=gel")).status,403);
+  extra.row.verified = true;
+  extra.row.registeredAt++;
+  assert.equal((await read(extra,"course=gel")).status,403);
+  rows.delete(studentFile(later.id));
+  assert.equal(await invite(),"conflict");
+});
+
+test("private invitation rejects changed rosters, invalid identity, late signups and other releases", async () => {
+  const {invite,store,extra,read,now,rows,owner,pupil,add} = await inviteFixture();
+  const size = rows.size;
+  for (const override of [{cutoff:now+1},{cutoff:now-10000000},{commit:"b".repeat(40)},{names:[]}])
+    assert.equal(await invite(override),"inactive");
+  assert.equal(await invite({names:["different"]}),"identity");
+  assert.equal(await invite({cutoff:now-5000}),"registration");
+  assert.equal(await invite({},{...store,list:async()=>({hasMore:true,blobs:[]})}),"count");
+  for (const ids of [[owner.id,owner.id,extra.id],[opaque(),pupil.id,extra.id]])
+    assert.equal(await invite({},{...store,list:async()=>({hasMore:false,blobs:ids.map(id=>({pathname:studentFile(id)}))})}),"roster");
+  for (const [field,value,reason] of [["verified",false,"unverified"],["registeredAt",null,"registration"],["contact",null,"contact"]]) {
+    const original = extra.row[field];
+    extra.row[field] = value;
+    assert.equal(await invite(),reason);
+    extra.row[field] = original;
+  }
+  assert.equal(rows.size,size);
+  await add(opaque());
+  assert.equal(await invite(),"count");
+  assert.equal((await read(extra,"course=gel")).status,403);
+});
+
+test("verified passkey learner retains only a pinned student seat", async () => {
+  const {invite,extra,read} = await inviteFixture();
+  delete extra.row.password;
+  extra.row.key = "test-credential";
+  assert.equal((await invite()).id,extra.id);
+  assert.equal((await read(extra,"course=gel")).status,200);
+  delete extra.row.key;
+  assert.equal((await read(extra,"course=gel")).status,403);
 });

@@ -1,7 +1,7 @@
 import { createDecipheriv, createHash } from "node:crypto";
 
 // Course keys, storage fields and prefixes are a closed list. All courses use
-// the two pinned members of the original private preview.
+// the same private study access check, including future additions.
 export const books = Object.freeze({
   gel: { prefix:"GL", bucket:"studyGel", lengths:[3,3,2,2,2,2,2,4,3] },
   modeling: { prefix:"MD", bucket:"studyModeling", lengths:[2,2,2,2,2,2,2,2] },

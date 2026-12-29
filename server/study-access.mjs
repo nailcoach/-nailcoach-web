@@ -1,3 +1,4 @@
+import { hasExtraSeat } from "./study-invite.mjs";
 import { books, privateBooks } from "./study-books.mjs";
 import { brotliDecompressSync, gunzipSync } from "node:zlib";
 import { digest, isId, isOwner, studentFile } from "./account-session.mjs";
@@ -150,11 +151,13 @@ export async function provisionRoster(store, ownerEmail, packet) {
 }
 
 export async function studyAccess(store, ownerEmail, packet, id, student) {
-  if (!packet || !store || !ownerEmail || !isId(id) || !student?.password || student.verified !== true) return false;
+  if (!packet || !store || !ownerEmail || !isId(id) || student?.verified !== true || !(student.password || student.key)) return false;
   const number = id.slice(0,8);
-  if (packet.ownerNumber !== number && !packet.partnerNumbers.includes(number)) return false;
   const roster = (await store.read(rosterPath))?.value;
   if (!isId(roster?.owner) || !isId(roster.partner) || roster.owner === roster.partner) return false;
+  if (number !== packet.ownerNumber && !packet.partnerNumbers.includes(number))
+    return hasExtraSeat(store,roster,id,student);
+  if (!student.password) return false;
   if (number === packet.ownerNumber) {
     if (digest(id) !== roster.owner) return false;
     const secret = (await store.read("configuration/v1/password-lookup.json"))?.value.secret;

@@ -2,7 +2,8 @@ import modeling from "../app/courses/modeling-outline.json" with { type: "json" 
 import strengthening from "../app/courses/strengthening-outline.json" with { type: "json" };
 import { productionVisual, studyVisual } from "./study-visual.mjs";
 import { privateStore, ownerEmail } from "./private-store.mjs";
-import { productionPacket, provisionRoster } from "./study-access.mjs";
+import { provisionExtraSeat } from "./study-invite.mjs";
+import { productionPacket, provisionRoster, studyAccess } from "./study-access.mjs";
 
 // Run only on the production build. Never log profile IDs, answers or secrets.
 // If not configured, leave the rest of the school available and the trial closed.
@@ -10,7 +11,7 @@ let ready;
 if (process.env.VERCEL_ENV === "production" && process.env.NAILCOACH_STUDY_P1) {
   try {
     ready = await provisionRoster(privateStore, ownerEmail, productionPacket);
-    console.log(ready ? "NCAI study: 6 lessons / 52 blocks / 17 questions / 2 verified profiles"
+    console.log(ready ? "NCAI study: 6 lessons / 52 blocks / 17 questions / core roster verified"
       : "NCAI study: enrollment could not be verified");
   } catch {
     console.warn("NCAI study: private storage unavailable during enrollment check");
@@ -19,7 +20,7 @@ if (process.env.VERCEL_ENV === "production" && process.env.NAILCOACH_STUDY_P1) {
 // Never promote a configured second course with an invalid packet or roster.
 if (process.env.VERCEL_ENV === "production" && process.env.NAILCOACH_STUDY_GEL) {
   if (!ready || !productionPacket?.gel) throw new Error("NCAI study: course 2 validation failed");
-  console.log("NCAI study: course 2 / 9 modules / 23 lessons / 138 blocks / 46 questions / 2 verified profiles");
+  console.log("NCAI study: course 2 / 9 modules / 23 lessons / 138 blocks / 46 questions / core roster verified");
 }
 
 // A failed check keeps the previous deployment serving the school.
@@ -37,6 +38,26 @@ if (process.env.VERCEL_ENV === "production") {
       throw new Error("NCAI study: "+course+" validation failed");
     const items = book.lessons.flatMap(l => l.blocks);
     console.log("NCAI study: "+course+" / "+book.modules.length+" modules / "+book.lessons.length+
-      " lessons / "+items.length+" blocks / "+items.filter(b => b.type === "question").length+" questions / 2 verified profiles");
+      " lessons / "+items.length+" blocks / "+items.filter(b => b.type === "question").length+" questions / core roster verified");
+  }
+
+  // Only the intended deployment may bootstrap this seat. The private
+  // invitation contains no credentials and is never written to the logs.
+  const invite = process.env.NAILCOACH_STUDY_INVITE_V1;
+  if (invite) {
+    let request;
+    try { request = JSON.parse(invite); } catch { throw new Error("Invalid study invitation"); }
+    const commit = process.env.VERCEL_GIT_COMMIT_SHA;
+    if (commit && request?.commit === commit) {
+      let result;
+      try {
+        result = await provisionExtraSeat(privateStore, ready, request, commit);
+        if (typeof result !== "string" &&
+            !await studyAccess(privateStore,ownerEmail,productionPacket,result.id,result.student))
+          result = "denied";
+      } catch { throw new Error("NCAI study: invitation check unavailable"); }
+      if (typeof result === "string") throw new Error("NCAI study: invitation not applied - "+result);
+      console.log("NCAI study: additional learner verified across course library");
+    }
   }
 }
