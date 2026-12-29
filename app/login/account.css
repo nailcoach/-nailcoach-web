@@ -487,3 +487,35 @@
 .account-study .account-study-open:hover { background: #fffaf7; text-decoration: none; }
 .account-study .account-study-open:focus-visible { outline-color: white; }
 .account-study .account-study-note { margin-top: 12px; font-size: 12px; color: #f0d8d3; }
+
+.account-history {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 16px;
+  margin-top: 6px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: #f7dcd2;
+}
+.account-history details { flex: 1 1 auto; min-width: 0; }
+.account-history details[open] { flex-basis: 100%; }
+.account-history :is(a,summary) { color: #fff6ee; min-height: 44px; padding-block: 12px; }
+.account-history :is(a,summary):focus-visible { outline-color: white; }
+.account-history summary { color: #ffe0d2; }
+.account-history .account-history-all { display: block; }
+.account-history ol { list-style: none; margin: 0; padding: 0; }
+.account-history li { border-top: 1px solid #ffffff45; padding-bottom: 14px; }
+.account-history li a { display: flex; gap: 12px; justify-content: space-between; padding-bottom: 7px; }
+.account-history li a > :first-child { min-width: 0; }
+.account-history-stats { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 14px; margin-bottom: 4px; }
+.account-history-stats strong { color: #fff6ee; }
+
+/* Mask before a page snapshot without losing scroll position or form edits. */
+.account-dashboard[data-checking], .account-dashboard[inert] { visibility: hidden; pointer-events: none; }
+.account-card .account-checking {
+  position: fixed; z-index: 5; bottom: max(24px, env(safe-area-inset-bottom));
+  left: 50%; transform: translateX(-50%); padding: 10px 18px;
+  border-radius: 20px; color: #fff; background: #40232e;
+  text-align: center; width: max-content; max-width: 85vw;
+}

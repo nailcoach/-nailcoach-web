@@ -1,4 +1,5 @@
 import { books, type Book } from "../login/study-copy";
+import { validStep, type reviewCards } from "./recall";
 import { accountFetch } from "../visit-tracker";
 
 type Answer = { option: string; correct: boolean; attempts: number; explanation: string };
@@ -47,9 +48,20 @@ function selectedBook() {
   return books.find(book => book === values[0]) ?? null;
 }
 
-async function request(book: Book | null | undefined, body?: object) {
+// The fragment contains just the public topic code. Only the server can
+// supply an existing record and choose its current step.
+function savedTarget() {
+  if (typeof window === "undefined") return;
+  return /^#lesson=((?:[A-Z]{2})?\d{2}\.\d+)$/.exec(window.location.hash)?.[1];
+}
+
+async function request(book: Book | null | undefined, body?: object, read?: {resume: string} | {review: "1"}) {
   if (book === null) throw 403;
-  const response = await accountFetch(book ? url + "?course=" + book : url, {
+  const params = new URLSearchParams();
+  if (book) params.set("course",book);
+  if (read && "resume" in read) params.set("resume",read.resume);
+  if (read && "review" in read) params.set("review","1");
+  const response = await accountFetch(params.size ? url + "?" + params : url, {
     method: body ? "POST" : "GET", credentials: "same-origin", cache: "no-store", redirect: "error",
     headers: body ? { "Content-Type": "application/json" } : undefined,
     body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout?.(18000),
@@ -63,6 +75,7 @@ async function request(book: Book | null | undefined, body?: object) {
 // with navigation and discard late responses on sign-out or profile changes.
 export class StudySession {
   private readonly book = selectedBook();
+  private target = savedTarget();
   private view = initial;
   private listeners = new Set<() => void>();
   private generation = 0;
@@ -91,14 +104,30 @@ export class StudySession {
     window.clearTimeout(this.timer);
     this.update({ state: "loading", comparison: undefined });
     try {
-      const index: Library = await request(this.book);
+      const target = this.target;
+      const {resume, ...index}: Library & {resume?:Lesson} = await request(this.book, undefined,
+        target ? {resume:target} : undefined);
       if (version !== this.generation || document.hidden) return;
       if (!index.number || !index.lessons?.length || this.book !== index.course) throw 403;
       if (library && index.number !== library.number) { this.reset("denied"); return; }
+      let selected: Lesson | null = null;
+      if (target) {
+        this.target = undefined;
+        if (target === savedTarget()) {
+          try { window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search); }
+          catch { /* Some embedded browsers restrict history changes. */ }
+        }
+        const saved = index.records[target];
+        if (!library && !lesson && resume?.id === target && saved &&
+            index.lessons.some(item => item.id === target && item.steps === resume.blocks.length) &&
+            validStep(saved.step,resume.blocks.length)) selected = resume;
+      }
       const previous = lesson && library?.records[lesson.id];
       const current = lesson && index.records[lesson.id];
       const keep = !force && lesson ? dirty : null;
-      const stale = keep && previous?.revision !== current?.revision;
+      const usable = lesson && current && validStep(current.step,lesson.blocks.length) &&
+        index.lessons.some(item => item.id === lesson.id && item.steps === lesson.blocks.length);
+      const stale = keep && (!usable || previous?.revision !== current?.revision);
       const error = stale || conflict ? "conflict" : null;
       // A 409 alone never authorizes displaying a different account's data.
       // Compare this task only, after matching the account and course above.
@@ -109,15 +138,38 @@ export class StudySession {
             Number.isSafeInteger(current.revision) && current.revision >= previous.revision }
         : undefined;
       this.update({ state: "ready", library: keep ? library : index, error, comparison,
-        lesson: lesson && (keep || current) ? lesson : null, dirty: keep, busy: false, moving: false });
+        lesson: lesson && (keep || usable) ? lesson : selected, dirty: keep, busy: false, moving: false });
       if (keep && !error) this.schedule();
-      if (comparison && !document.hidden) this.moveTop();
+      if ((comparison || selected) && !document.hidden) this.moveTop();
     } catch (error) {
       if (version !== this.generation) return;
       if (error === 401 || error === 403) this.reset("denied");
       else this.update({ state: "failed" });
     }
   }
+  coursePractice = async (): Promise<ReturnType<typeof reviewCards> | undefined> => {
+    const { library, state, lesson } = this.view;
+    if (!library || state !== "ready" || lesson || document.hidden) return;
+    const version = this.generation;
+    try {
+      const result = await request(this.book, undefined, {review:"1"});
+      if (version !== this.generation || this.view.state !== "ready" || document.hidden || this.view.lesson) return;
+      if (!Array.isArray(result.cards)) throw 503;
+      if (result.number !== library.number || result.course !== library.course) throw 403;
+      // Limit a round to questions this tab has also seen as corrected.
+      const cards: ReturnType<typeof reviewCards> = result.cards;
+      return cards.filter(({lessonId,block,answer}) => {
+        const prior = library.records[lessonId]?.answers[block.id];
+        return library.lessons.some(item => item.id === lessonId) && prior?.correct === true &&
+          prior.attempts > 1 && prior.option === answer.option && answer.correct === true &&
+          block.options.some(option => option.id === prior.option);
+      }).sort((a,b) => b.answer.attempts - a.answer.attempts);
+    } catch (error) {
+      if (version !== this.generation) return;
+      if (error === 401 || error === 403) { this.reset("denied"); return; }
+      throw error;
+    }
+  };
   saveMyDraft = () => {
     const { state, library, lesson, dirty, error, busy, comparison } = this.view;
     if (state !== "ready" || !library || !lesson || !dirty || busy || this.inFlight ||
@@ -221,6 +273,8 @@ export class StudySession {
       if (version !== this.generation) return;
       if (library.number !== result.number) throw 403;
       if (!result.record?.practices || (action === "open" && result.lesson?.id !== id)) throw 503;
+      const target = action === "open" ? result.lesson : lesson;
+      if (!target || !validStep(result.record.step,target.blocks.length)) throw 503;
       const latest = this.view.library?.records[id];
       // Typing can continue during autosave. Keep only a newer edit to this
       // task, taking all other drafts and the latest revision from the server.

@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { SiteLanguageCode } from "../site-language";
 import lessons from "../courses/lessons.json";
 import { completedLessons, progressCopy, type StudentProgress } from "./progress-copy";
@@ -8,6 +8,7 @@ type Props = {
   user: Student;
   lang: SiteLanguageCode;
   busy: boolean;
+  refresh: () => Promise<boolean>;
   perform: (action: () => Promise<void>) => Promise<void>;
   request: (body?: object) => Promise<{
     user?: Student; code?: string; expiresAt?: number; ok?: boolean; enabled?: boolean;
@@ -119,59 +120,20 @@ function Connect({ lang, user, busy, request, perform, onUnlink }: Props & { onU
 }
 
 export default function ProgressPanel(props: Props) {
-  const { user, lang, request, busy, update } = props;
-  const [refreshing, setRefreshing] = useState(false);
-  const inFlight = useRef(false);
+  const { user, lang, busy, update } = props;
   const [status, setStatus] = useState<"refreshed" | "failed" | "done" | null>(null);
   const t = progressCopy[lang];
   const completed = completedLessons(user);
 
-  async function refresh(manual: boolean) {
-    // A tab switch can fire focus and visibilitychange before the next render.
-    if (inFlight.current || busy) return;
-    inFlight.current = true;
-    setRefreshing(true);
+  async function refresh() {
     setStatus(null);
-    try {
-      const response = await request();
-      if (!response.enabled) throw new Error("failure");
-      const student = response.user;
-      if (!student || student.number !== user.number) {
-        update(null);
-        return;
-      }
-      update({
-        progress: student.progress, learning: student.learning, devices: student.devices,
-        studyAccess: student.verified && student.studyAccess === true, study: student.study,
-        gelAccess: student.verified && student.gelAccess === true, gelStudy: student.gelStudy,
-        modelingAccess: student.verified && student.modelingAccess === true, modelingStudy: student.modelingStudy,
-        strengtheningAccess: student.verified && student.strengtheningAccess === true, strengtheningStudy: student.strengtheningStudy,
-      });
-      if (manual) setStatus("refreshed");
-    } catch {
-      setStatus("failed");
-    } finally {
-      inFlight.current = false;
-      setRefreshing(false);
-    }
+    if (await props.refresh()) setStatus("refreshed");
   }
-
-  const onReturn = useEffectEvent(() => {
-    if (document.visibilityState === "visible") void refresh(false);
-  });
-  useEffect(() => {
-    document.addEventListener("visibilitychange", onReturn);
-    window.addEventListener("focus", onReturn);
-    return () => {
-      document.removeEventListener("visibilitychange", onReturn);
-      window.removeEventListener("focus", onReturn);
-    };
-  }, []);
 
   return <section className="account-progress" aria-label={t.title}>
     <div className="account-progress-head">
       <h2>{t.title}</h2>
-      <button className="account-refresh" type="button" onClick={() => refresh(true)} disabled={busy || refreshing}>{t.refresh}</button>
+      <button className="account-refresh" type="button" onClick={refresh} disabled={busy}>{t.refresh}</button>
     </div>
     {status && <p role="status">{t[status]}</p>}
     <p className="account-progress-count">{t.total} · <strong>{completed.length} / {lessons.length}</strong></p>
@@ -181,6 +143,6 @@ export default function ProgressPanel(props: Props) {
     <Connect {...props} onUnlink={() => {
       update({ devices: 0 });
       setStatus("done");
-    }} key={String(user.verified) + "-" + (user.devices ?? 0)} busy={busy || refreshing}/>
+    }} key={String(user.verified) + "-" + (user.devices ?? 0)} busy={busy}/>
   </section>;
 }

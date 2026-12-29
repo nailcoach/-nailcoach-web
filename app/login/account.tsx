@@ -2,14 +2,14 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { browserSupportsWebAuthn, startAuthentication, startRegistration } from "@simplewebauthn/browser";
 import SiteHeader, { CourseLink } from "../site-header";
 import { useSiteLanguage, type SiteLanguageCode } from "../site-language";
 import { accountFetch, setVisitSession } from "../visit-tracker";
 import { copy as courses } from "../courses/copy";
 import { bookmarkCourses, bookmarkTopics, outlines, type Course } from "../courses/program";
-import lessons from "../courses/lessons.json";
+import { savedTopic, StudyHistory } from "./study-history";
 import { copy } from "./copy";
 import ProgressPanel from "./progress-panel";
 import { progressCopy, type StudentProgress } from "./progress-copy";
@@ -18,7 +18,6 @@ import { bookLabels, books, bookTotals, bookUrl, type Book, studyCopy, trialTota
 const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 const guestKey = "nailcoach:guest-bookmarks";
 const openGuest = "nailcoach:guest-open";
-const topics = new Map(lessons.map(item => [item.id, item]));
 const initialChoice: { course: Course; topic: string } = { course: "manicure", topic: "" };
 
 function courseName(course: Course, code: SiteLanguageCode) {
@@ -487,6 +486,11 @@ function StudyInvitation({ lang, study, book }: { lang: SiteLanguageCode; study?
   const t = studyCopy[lang];
   const labels = progressCopy[lang];
   const done = study?.finished.length ?? 0;
+  const href = basePath + (book ? bookUrl(book) : "/study/");
+  const name = book ?? "manicure";
+  const current = savedTopic(study?.current ?? null, name);
+  const resume = current && done < total && study?.lessons?.some(row => row.id === current.id && !row.finishedAt)
+    ? current : undefined;
   return <section className="account-study" aria-labelledby={heading}>
     <div className="account-study-label">
       <svg aria-hidden="true" viewBox="0 0 24 24" width="21" height="21" fill="none"
@@ -506,14 +510,15 @@ function StudyInvitation({ lang, study, book }: { lang: SiteLanguageCode; study?
       {Array.from({ length: total }, (_, index) =>
         <span key={index} className={index < done ? "done" : undefined}/>)}
     </div>
-    {study?.current && <p className="account-study-current">
-      {labels.current} · {study.current}{!book && <> · {topics.get(study.current)?.[lang]}</>}
+    {current && study && <p className="account-study-current">
+      {labels.current} · {current.id} · {current[lang]}
       {study.step != null && <> · {labels.step} {study.step}</>}
     </p>}
-    <a className="account-study-open" href={basePath + (book ? bookUrl(book) : "/study/")}>
-      {done === total ? t.revisit : study?.current || done ? t.resume : t.open}
+    <a className="account-study-open" href={resume ? href + "#lesson=" + resume.id : href}>
+      {done === total ? t.revisit : current || done ? t.resume : t.open}
       <span aria-hidden="true">→</span>
     </a>
+    {study && <StudyHistory lang={lang} course={name} study={study} href={href} showList={!!resume}/>}
     <p className="account-study-note">{t.separate}</p>
   </section>;
 }
@@ -536,6 +541,10 @@ export default function Account() {
   const [verificationSent, setVerificationSent] = useState(false);
   const [resetEmail, setResetEmail] = useState<string | null>(null);
   const [notice, setNotice] = useState<"resetDone" | "deleted" | "deletedKey" | null>(null);
+  const dashboard = useRef<HTMLElement>(null);
+  const gate = useRef({ version: 0, writing: false, deferred: false, reading: false });
+  const checkAccount = useRef<(() => Promise<boolean>) | null>(null);
+  const [checking, setChecking] = useState(false);
   const updates = useRef<BroadcastChannel | null>(null);
   const saved = user?.saved ?? guest;
   const savedIds = new Set(saved);
@@ -553,8 +562,14 @@ export default function Account() {
   const showForm = !saved && (status === "ready" || status === "passwordOnly");
 
   useEffect(() => {
-    if (status !== "loading" && status !== "failed") setVisitSession(Boolean(user));
-  }, [status, user]);
+    if (!checking && status !== "loading" && status !== "failed") setVisitSession(Boolean(user));
+  }, [status, user, checking]);
+
+  useLayoutEffect(() => {
+    // Keep the same form mounted when returning from the mail app. Remove
+    // the snapshot mask only after React committed the checked account.
+    if (!checking && !gate.current.reading) dashboard.current?.removeAttribute("data-checking");
+  }, [checking, user]);
 
   useEffect(() => {
     let active = true;
@@ -562,14 +577,32 @@ export default function Account() {
     const registerLink = new URLSearchParams(window.location.search).get("mode") === "register";
     const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel("nc-account") : null;
     updates.current = channel;
-    let version = 0;
-    const refresh = () => {
-      const requestId = ++version;
-      request().then(({ enabled, user, mail }) => {
-        if (!active || version !== requestId) return;
+    const state = gate.current;
+    const mask = () => {
+      state.version++;
+      state.reading = false;
+      if (dashboard.current) {
+        dashboard.current.setAttribute("data-checking", "");
+        setChecking(true);
+      }
+    };
+    const refresh = async () => {
+      const current = dashboard.current?.dataset.profile;
+      mask();
+      if (state.writing) {
+        state.deferred = true;
+        return false;
+      }
+      const requestId = state.version;
+      state.reading = true;
+      try {
+        const { enabled, user, mail } = await request();
+        if (!active || state.version !== requestId) return false;
+        if (current && !enabled) throw new Error("unavailable");
         setStatus(!enabled ? "pending" : browserSupportsWebAuthn() ? "ready" : "passwordOnly");
         setUser(user ?? null);
         setMail(mail === true);
+        if (current && user?.number === current) return true;
         setVerificationSent(false);
         setNotice(null);
         if (user) setResetEmail(null);
@@ -582,15 +615,37 @@ export default function Account() {
           if (user || showRegistration) sessionStorage.removeItem(openGuest);
           setGuest(!user && sessionStorage.getItem(openGuest) === "1" ? readGuest() : null);
         } catch { setTemporary(true); }
-      }).catch(() => {
-        if (active && version === requestId) {
+        return false;
+      } catch {
+        if (active && state.version === requestId) {
           setUser(null);
           setStatus("failed");
         }
-      });
+        return false;
+      } finally {
+        if (active && state.version === requestId) {
+          state.reading = false;
+          setChecking(false);
+        }
+      }
     };
-    const restore = (event: PageTransitionEvent) => { if (event.persisted) refresh(); };
+    checkAccount.current = refresh;
+    const hide = () => {
+      if (!dashboard.current) return;
+      mask();
+      // A pending logout can unmount the dashboard before the return event.
+      if (state.writing) state.deferred = true;
+    };
+    const resume = () => {
+      if (dashboard.current && !document.hidden && !state.reading) void refresh();
+    };
+    const visibility = () => { if (document.hidden) hide(); else resume(); };
+    const restore = (event: PageTransitionEvent) => { if (event.persisted) void refresh(); };
+    const changed = () => { void refresh(); };
     const updated = (event: StorageEvent) => {
+      // A storage change is only a signal. The cookie is rechecked on the
+      // server even when BroadcastChannel is unavailable.
+      if (!event.key || event.key === "nc-visit-enabled") changed();
       if (event.key && event.key !== guestKey) return;
       try {
         const items = readGuest();
@@ -598,14 +653,22 @@ export default function Account() {
         setChoice(prev => items.includes(prev.topic) ? { ...prev, topic: "" } : prev);
       } catch { setTemporary(true); }
     };
-    refresh();
-    channel?.addEventListener("message", refresh);
+    void refresh();
+    channel?.addEventListener("message", changed);
+    document.addEventListener("visibilitychange", visibility);
+    window.addEventListener("pagehide", hide);
+    window.addEventListener("focus", resume);
     window.addEventListener("pageshow", restore);
     window.addEventListener("storage", updated);
     return () => {
       active = false;
+      state.version++;
+      checkAccount.current = null;
       updates.current = null;
       channel?.close();
+      document.removeEventListener("visibilitychange", visibility);
+      window.removeEventListener("pagehide", hide);
+      window.removeEventListener("focus", resume);
       window.removeEventListener("pageshow", restore);
       window.removeEventListener("storage", updated);
     };
@@ -638,7 +701,11 @@ export default function Account() {
   }
 
   async function perform(action: () => Promise<void>, bookmarkTarget?: string) {
-    if (busy) return;
+    const state = gate.current;
+    if (busy || state.writing || state.reading || checking) return;
+    // An earlier read must never restore the profile after a local logout.
+    state.version++;
+    state.writing = true;
     clear();
     setBusy(true);
     try {
@@ -657,7 +724,12 @@ export default function Account() {
         setMessage(formError ?? (reason === "cancelled" || reason === "denied" ? "cancelled" : "failure"));
       }
     } finally {
+      state.writing = false;
       setBusy(false);
+      if (state.deferred) {
+        state.deferred = false;
+        void checkAccount.current?.();
+      }
     }
   }
 
@@ -723,6 +795,7 @@ export default function Account() {
     return perform(async () => {
       if (user) {
         await request({ action: "logout", number: user.number });
+        setVisitSession(false);
         setUser(null);
         notify();
       } else {
@@ -746,9 +819,11 @@ export default function Account() {
             <h1>{t.title} <em>{t.accent}</em></h1>
             <p>{t.intro}</p>
           </div>
-          <div className="account-card" aria-busy={busy}>
+          <div className="account-card" aria-busy={busy || checking}>
+            {checking && user && <p className="account-checking" role="status">{t.loading}</p>}
             {saved ? (
-              <section className="account-dashboard">
+              <section key={user?.number ?? "guest"} ref={user ? dashboard : null}
+                className="account-dashboard" data-profile={user?.number} inert={checking && !!user}>
                 <div className="account-tools">
                   <span>{user ? t.signed + " · " + user.number : t.guest}</span>
                   <button disabled={busy} className="account-signout" onClick={leave}>{user ? t.logout : t.leave}</button>
@@ -778,6 +853,7 @@ export default function Account() {
                   : <p className="account-note">{t.mailUnavailable}</p>)}
                 {user && <ProgressPanel key={"progress-" + user.number} user={user} lang={code}
                   request={request} perform={perform} busy={busy}
+                  refresh={() => checkAccount.current?.() ?? Promise.resolve(false)}
                   update={fields => setUser(current => current?.number !== user.number ? current :
                     fields ? { ...current, ...fields } : null)} />}
                 <h2>{t.saved}</h2>

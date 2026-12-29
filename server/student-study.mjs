@@ -9,6 +9,7 @@ const changed = () => reply({error:"changed"},409);
 const unavailable = () => reply({error:"unavailable"},503);
 const forbidden = () => reply({error:"denied"},403);
 const expired = () => reply({error:"expired"},401);
+const validStep = (lesson, step) => Number.isSafeInteger(step) && step >= 0 && step <= lesson.blocks.length;
 const questions = lesson => lesson.blocks.filter(b => b.type === "question");
 const summary = ({id,title,moduleId,objective,estimatedMinutes,blocks}) =>
   ({id,title,moduleId,objective,estimatedMinutes,steps:blocks.length});
@@ -54,6 +55,25 @@ function publicRecord(lesson, saved, written) {
     ...(single && practices[blocks[0].id])};
 }
 
+// Course practice only repeats answers this learner has already corrected.
+// No attempt is recorded and no unattempted question or draft is returned.
+function practiceCards(lessons, records) {
+  return lessons.flatMap(lesson => {
+    const saved = records?.[lesson.id];
+    if (!saved) return [];
+    return questions(lesson).flatMap(q => {
+      const item = saved.answers?.[q.id];
+      if (!item || item.option !== q.correctAnswer || !Number.isSafeInteger(item.attempts) ||
+          item.attempts < 2 || !q.options.some(o => o.id === item.option)) return [];
+      return [{
+        lessonId: lesson.id,
+        block: {id:q.id, type:q.type, question:q.question, options:q.options.map(({id,text}) => ({id,text}))},
+        answer: {option:item.option, correct:true, attempts:item.attempts, explanation:q.explanation},
+      }];
+    });
+  });
+}
+
 // Instructor and profile views expose aggregate activity only. Private
 // practice drafts and individual answer selections stay in the reader.
 export function studyFields(student) {
@@ -94,9 +114,15 @@ function update(record, lesson, body, now) {
   // Revisiting a finished trial may move the bookmark only.
   if (record.finishedAt && action !== "open" && action !== "save") return changed();
   if (action === "open") {
+    // Only an explicit open repairs an out-of-range bookmark. Never discard
+    // answers, drafts or completion, or silently overwrite another revision.
+    if (!validStep(lesson,record.step)) {
+      record.step = 0;
+      if (record.revision) record.revision++;
+    }
     event = {at:now,type:"open"};
   } else if (action === "save") {
-    if (!Number.isInteger(step) || step < 0 || step > lesson.blocks.length) return invalid();
+    if (!validStep(lesson,step)) return invalid();
     // Navigation alone must not overwrite any drafts. One edit can affect
     // only one block, even if the lesson contains many long responses.
     if (["practiceId","practice","checks","reviewed"].some(k => Object.hasOwn(body,k))) {
@@ -157,7 +183,8 @@ export function createStudyHandler(origin, store, owner, packet) {
     if (!found) return expired();
     const {id,value,etag} = found;
     if (!await studyAccess(store,owner,packet,id,value)) return forbidden();
-    const courses = new URL(req.url).searchParams.getAll("course");
+    const params = new URL(req.url).searchParams;
+    const courses = params.getAll("course");
     const course = courses[0];
     if (courses.length > 1 || (courses.length && !Object.hasOwn(books,course))) return invalid();
     const written = !!course;
@@ -167,13 +194,23 @@ export function createStudyHandler(origin, store, owner, packet) {
     const bucket = written ? books[course].bucket : "studyP1";
     const {lessons} = selected;
     const number = id.slice(0,8);
+    const review = params.getAll("review");
+    const resume = params.getAll("resume");
+    if ((body && (resume.length || review.length)) || resume.length > 1 ||
+        (review.length && (resume.length || review.length !== 1 || review[0] !== "1"))) return invalid();
     if (!body) {
+      if (review.length) return reply({number,course,cards:practiceCards(lessons,value[bucket])});
+      // Reading a saved step from the dashboard must not count as a new
+      // attempt, change ordering, or reset the revision in another tab.
       const records = {};
+      let savedLesson;
       for (const lesson of lessons) {
         const saved = value[bucket]?.[lesson.id];
-        if (saved) records[lesson.id] = publicRecord(lesson,saved,written);
+        if (!saved) continue;
+        records[lesson.id] = publicRecord(lesson,saved,written);
+        if (lesson.id === resume[0] && validStep(lesson,saved.step)) savedLesson = reader(lesson,written);
       }
-      return reply({number,lessons:lessons.map(summary),records,
+      return reply({number,lessons:lessons.map(summary),records,resume:savedLesson,
         ...(written ? {course,modules:selected.modules} : packet.gel && {gelAvailable:true}),
         available:Object.keys(books).filter(key => !!packet[key])});
     }

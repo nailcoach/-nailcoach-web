@@ -493,3 +493,183 @@ test("private releases load after access checks, retry on failure and cache only
   assert.equal((await view(other)).status,403);
   assert.equal(counter,2);
 });
+
+async function studyViews() {
+  const f = await fixture();
+  assert.ok(await f.pin());
+  for (const [course,{prefix,lengths}] of Object.entries(books)) f.packet[course] = courseTwo(prefix,lengths);
+  function read(person,query,headers) {
+    return f.request(person,undefined,headers,"GET",undefined,"?"+query);
+  }
+  return {...f,read};
+}
+
+test("resume and review recheck the session, roster and origin before loading private lessons", async () => {
+  const {read,owner,pupil,other,packet} = await studyViews();
+  let loads = 0;
+  packet.gel = async () => { loads++; return courseTwo(); };
+  owner.row.sessions = [];
+  for (const query of ["resume=00.1","review=1","course=gel&resume=GL01.1","course=gel&review=1"]) {
+    for (const person of [null,owner]) assert.equal((await read(person,query)).status,401);
+    assert.equal((await read(other,query)).status,403);
+    assert.equal((await read(pupil,query,{origin:"https://elsewhere.example"})).status,403);
+  }
+  assert.equal(loads,0);
+});
+
+test("resume returns the same protected reader as open, without another visit, edit or revision", async () => {
+  const {request,read,rows,owner,pupil,packet} = await studyViews();
+  for (const course of ["",...Object.keys(books)]) {
+    const prefix = course ? "course="+course+"&" : "";
+    const route = course ? "?course="+course : "";
+    const [lesson,next] = (course ? packet[course] : packet).lessons;
+    const query = prefix+"resume="+lesson.id;
+    const act = fields => request(owner,{number:owner.number,lesson:lesson.id,...fields},{},undefined,undefined,route);
+    const opened = await act({action:"open"});
+    assert.equal(opened.status,200);
+    const start = await read(owner,query);
+    assert.deepEqual(start.data.resume,opened.data.lesson);
+    assert.equal(start.data.records[lesson.id].step,0);
+    assert.doesNotMatch(JSON.stringify(start.data.resume),/correctAnswer|exampleAnswer|Test solution/);
+    const step = lesson.blocks.length;
+    const saved = await act({action:"save",revision:opened.data.record.revision,step,
+      practice:"My private draft",checks:[0],reviewed:false});
+    assert.equal(saved.status,200);
+    const before = structuredClone(rows);
+    const index = await request(owner,undefined,{},"GET",undefined,route);
+    assert.equal(index.data.records[lesson.id].step,step);
+    assert.equal(index.data.records[lesson.id].practice,"My private draft");
+    assert.ok(!Object.hasOwn(index.data,"resume"));
+    assert.deepEqual(await read(owner,query),{status:200,data:{...index.data,resume:opened.data.lesson}});
+    const peer = await read(pupil,query);
+    assert.ok([200,400].includes(peer.status));
+    assert.ok(!Object.hasOwn(peer.data,"resume"));
+    assert.doesNotMatch(JSON.stringify(peer.data),/My private draft/);
+    for (const invalid of [query+"&resume="+lesson.id,prefix+"resume="+next.id,
+      prefix+"resume="+(course ? "00.1" : "GL01.1"),prefix+"resume=",prefix+"resume=unknown"]) {
+      const result = await read(owner,invalid);
+      assert.ok([200,400].includes(result.status));
+      assert.ok(!Object.hasOwn(result.data,"resume"));
+    }
+    assert.deepEqual(rows,before);
+  }
+});
+
+test("resume rejects a stale step instead of opening a different part of the lesson", async () => {
+  const {read,owner,request,rows,packet} = await studyViews();
+  const lesson = packet.lessons[0];
+  assert.equal((await request(owner,{number:owner.number,action:"open",lesson:lesson.id})).status,200);
+  const record = rows.get(studentFile(owner.id)).value.studyP1[lesson.id];
+  for (const step of [-1,1.5,"1",null,lesson.blocks.length+1]) {
+    record.step = step;
+    const result = await read(owner,"resume="+lesson.id);
+    assert.ok([200,400].includes(result.status));
+    assert.ok(!Object.hasOwn(result.data,"resume"));
+  }
+  for (const bad of ["course=unknown","course=gel&course=gel"]) {
+    for (const view of ["resume=GL01.1","review=1"]) assert.equal((await read(owner,bad+"&"+view)).status,400);
+  }
+});
+
+test("review returns only corrected questions for this student and course, with no practice or answer key", async () => {
+  const {request,read,rows,owner,pupil,packet} = await studyViews();
+  for (const course of ["",...Object.keys(books)]) {
+    const [lesson] = (course ? packet[course] : packet).lessons;
+    const route = course ? "?course="+course : "";
+    const query = course ? "course="+course+"&review=1" : "review=1";
+    const expected = (member,cards=[]) => ({status:200,data:{number:member.number,...(course && {course}),cards}});
+    assert.deepEqual(await read(owner,query),expected(owner));
+    let revision;
+    async function act(action,fields={}) {
+      const result = await request(owner,{action,number:owner.number,lesson:lesson.id,revision,...fields},{},undefined,undefined,route);
+      assert.equal(result.status,200);
+      revision = result.data.record.revision;
+    }
+    const [first,second] = lesson.blocks.filter(b=>b.type==="question");
+    await act("open");
+    await act("save",{step:2,practice:"Private draft",checks:[0],reviewed:false});
+    await act("answer",{block:second.id,option:"y"});
+    await act("answer",{block:first.id,option:"x"});
+    await act("answer",{block:first.id,option:"x"});
+    assert.deepEqual(await read(owner,query),expected(owner));
+    await act("answer",{block:first.id,option:"y"});
+    const before = structuredClone(rows);
+    const {id,type,question,options,explanation} = first;
+    const card = {lessonId:lesson.id,block:{id,type,question,options},
+      answer:{option:"y",correct:true,attempts:3,explanation}};
+    assert.deepEqual(await read(owner,query),expected(owner,[card]));
+    assert.deepEqual(await read(pupil,query),expected(pupil));
+    assert.deepEqual(rows,before);
+    // A stale "correct" flag must never override the currently loaded lesson.
+    first.correctAnswer = "x";
+    assert.deepEqual(await read(owner,query),expected(owner));
+  }
+});
+
+test("read-only study views reject mixed modes, duplicate switches and writes", async () => {
+  const {request,read,rows,pupil} = await studyViews();
+  const before = structuredClone(rows);
+  for (const params of ["review=1&resume=00.1","review=1&review=1","review=0","review="]) {
+    assert.equal((await read(pupil,params)).status,400);
+  }
+  const open = {action:"open",lesson:"00.1",number:pupil.number};
+  for (const query of ["?resume=00.1","?review=1"]) {
+    assert.equal((await request(pupil,open,{},"POST",undefined,query)).status,400);
+  }
+  assert.deepEqual(rows,before);
+});
+
+test("course review skips malformed attempts and removed lessons, and strips extra option fields", async () => {
+  const {read,pupil,packet} = await studyViews();
+  const [lesson,other] = packet.lessons;
+  const [q] = lesson.blocks.filter(b => b.type==="question");
+  q.options = q.options.map(option => ({...option,privateNote:"not for students"}));
+  const saved = {option:"y",attempts:2,correct:true};
+  pupil.row.studyP1 = { [lesson.id]:{answers:{[q.id]:saved}},
+    old:{answers:{[q.id]:{...saved}}},[other.id]:{answers:{removed:{...saved}}} };
+  const review = async () => (await read(pupil,"review=1")).data.cards;
+  const cards = await review();
+  assert.equal(cards.length,1);
+  assert.deepEqual(cards[0].block.options,quiz.options);
+  for (const count of [0,1,2.5,"2",Number.MAX_SAFE_INTEGER+1,null]) {
+    saved.attempts = count;
+    assert.deepEqual(await review(),[]);
+  }
+});
+
+test("a broken bookmark is repaired only on explicit open, preserving work and invalidating earlier revisions", async () => {
+  const {read,request,owner,rows,packet} = await studyViews();
+  for (const course of ["",...Object.keys(books)]) {
+    const selection = course ? packet[course] : packet;
+    const lesson = selection.lessons[0];
+    const bucket = course ? books[course].bucket : "studyP1";
+    const route = course ? "?course="+course : "";
+    const query = (course ? "course="+course+"&" : "")+"resume="+lesson.id;
+    const act = data => request(owner,{number:owner.number,lesson:lesson.id,...data},{},undefined,undefined,route);
+    const opened = await act({action:"open"});
+    const draft = await act({action:"save",revision:opened.data.record.revision,
+      step:1,practice:"Keep this answer",checks:[0],reviewed:false});
+    assert.equal(draft.status,200);
+    const question = lesson.blocks.find(b => b.type === "question");
+    await act({action:"answer",revision:draft.data.record.revision,block:question.id,option:"x"});
+    for (const completed of [false,true]) {
+      const record = rows.get(studentFile(owner.id)).value[bucket][lesson.id];
+      record.step = lesson.blocks.length + 9;
+      if (completed) record.finishedAt = Date.now();
+      const before = structuredClone(rows);
+      assert.equal((await read(owner,query)).data.resume,undefined);
+      assert.deepEqual(rows,before);
+      const result = await act({action:"open"});
+      assert.equal(result.status,200);
+      const saved = result.data.record;
+      assert.equal(saved.step,0);
+      assert.equal(saved.revision,record.revision+1);
+      assert.equal(saved.finishedAt,record.finishedAt);
+      assert.equal(saved.practice,"Keep this answer");
+      assert.equal(saved.answers[question.id].attempts,1);
+      assert.equal((await act({action:"save",revision:record.revision,step:2})).status,409);
+      assert.equal((await read(owner,query)).data.resume.id,lesson.id);
+      assert.equal((await act({action:"open"})).data.record.revision,saved.revision);
+    }
+  }
+});

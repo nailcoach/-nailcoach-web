@@ -343,3 +343,11 @@
 .study-versions .study-check { margin: 4px 0; }
 .study-compare .study-navigation button { flex: 1 1 240px; min-width: 0; white-space: normal; }
 .study-pending:not([open]) > button, .study-versions details:not([open]) > label { display: none; }
+
+.study-course-practice { background: #fff5ed; color: #42252e; }
+.study-course-practice strong { color: #762d4e; }
+.study-course-practice:enabled:hover { background: #ffe4d7; }
+.study-course-practice > span:last-child { color: #762d4e; font-weight: 650; }
+.study-origin { margin-bottom: 6px; font-size: 14px; font-weight: 600; color: var(--wine); }
+.study-round-actions { display: flex; gap: 0 12px; flex-wrap: wrap; }
+.study-round-actions .study-button { min-width: 0; max-width: 100%; white-space: normal; }

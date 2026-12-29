@@ -18,8 +18,12 @@ export function reviewCards(lesson: Lesson, record: Progress) {
     if (block.type !== "question") return [];
     const answer = record.answers[block.id];
     if (!corrected(answer) || !block.options.some(item => item.id === answer.option)) return [];
-    return [{ block, answer }];
+    return [{ lessonId: lesson.id, block, answer }];
   });
+}
+
+export function validStep(step: number, maximum: number) {
+  return Number.isSafeInteger(step) && step >= 0 && step <= maximum;
 }
 
 // Ignore old records that aren't on the current course list. In a tie,
@@ -29,7 +33,7 @@ export function resumeLesson<T extends {id: string; steps: number}>(lessons: T[]
   for (const lesson of lessons) {
     const p = records[lesson.id];
     if (!p || p.finishedAt != null || !Number.isFinite(p.updatedAt) ||
-        !Number.isInteger(p.step) || p.step < 0 || p.step > lesson.steps) continue;
+        !validStep(p.step,lesson.steps)) continue;
     if (!best || p.updatedAt > records[best.id].updatedAt) best = lesson;
   }
   return best;

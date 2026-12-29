@@ -8,8 +8,8 @@ import { copy as courses } from "../courses/copy";
 import { bookLabels, books, bookUrl } from "../login/study-copy";
 import { copy, type Labels } from "./copy";
 import { DraftComparison, draftLabels } from "./draft-comparison";
-import { practiceLabels, PracticeReview } from "./practice-review";
-import { resumeLesson, reviewCount } from "./recall";
+import { CoursePractice, practiceLabels, PracticeReview } from "./practice-review";
+import { resumeLesson, reviewCount, validStep } from "./recall";
 import { StudySession, type Lesson, type Progress } from "./session";
 
 type Reader = { detail?: ReturnType<typeof bookLabels>; locked: boolean; t: Labels; lesson: Lesson; progress: Progress; session: StudySession; disabled: boolean };
@@ -176,6 +176,8 @@ export default function Study() {
   const available = library?.available ?? (library?.gelAvailable ? ["gel"] : []);
   const progress = lesson && library?.records[lesson.id];
   const resume = library && !lesson ? resumeLesson(library.lessons, library.records) : undefined;
+  const suggested = library && !lesson && !resume && library.lessons.some(item => library.records[item.id]?.finishedAt)
+    ? library.lessons.find(item => !library.records[item.id]) : undefined;
   const step = progress?.step ?? 0;
   const next = library && lesson && library.lessons[library.lessons.findIndex(l => l.id === lesson.id)+1];
   const disabled = busy || error === "conflict";
@@ -264,9 +266,18 @@ export default function Study() {
               <span lang="ru">{resume.title}</span></span>
             <span>{t.step} {library.records[resume.id].step + 1} {t.of} {resume.steps + 1} →</span>
           </button>}
+          {suggested && <button className="study-resume" disabled={disabled} data-next-lesson={suggested.id}
+            onClick={() => session.open(suggested.id)}>
+            <span><strong>{t.nextLesson} · {suggested.id}</strong>
+              <span lang="ru">{suggested.title}</span></span>
+            <span>{t.start} →</span>
+          </button>}
+          <CoursePractice code={code} session={session} disabled={disabled}
+            count={library.lessons.reduce((n,l) => n + reviewCount(library.records[l.id]), 0)}/>
           <ol className="study-list">{library.lessons.map(item => {
             const record = library.records[item.id];
             const count = reviewCount(record);
+            const stale = record && !validStep(record.step,item.steps);
             const group = library.modules?.find(m => m.lessonIds[0] === item.id);
             return <li key={item.id}>
               {group && <div className="study-group" lang="ru">
@@ -279,11 +290,11 @@ export default function Study() {
                   <span className="study-list-title" lang="ru">{item.title}</span>
                   <span className="study-note">
                     {item.estimatedMinutes != null && <>{item.moduleId} · {item.estimatedMinutes} {t.min}</>}
-                    {record && !record.finishedAt && <>{item.estimatedMinutes != null && " · "}{t.step} {record.step+1} {t.of} {item.steps+1}</>}
+                    {record && !stale && !record.finishedAt && <>{item.estimatedMinutes != null && " · "}{t.step} {record.step+1} {t.of} {item.steps+1}</>}
                   </span>
                   {count > 0 && <span className="study-repeat-count" data-review-count={count}>↻ {practiceLabels[code].ready} · {count}</span>}
                 </span>
-                <span className="study-list-link">{record?.finishedAt ? "✓ "+t.revisit : record ? t.started : t.start} →</span>
+                <span className="study-list-link">{stale ? t.restart : record?.finishedAt ? "✓ "+t.revisit : record ? t.started : t.start} →</span>
               </button>
             </li>;
           })}</ol>
