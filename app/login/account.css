@@ -316,6 +316,13 @@
 .account-saved a { display: block; padding-block: 14px; overflow-wrap: anywhere; }
 .account-saved a span { display: block; margin-bottom: 4px; font-variant-numeric: tabular-nums; font-size: 12px; color: #685953; }
 .account-saved .account-remove { padding: 0; font-size: 22px; font-weight: 400; }
+.account-card .account-bookmark-error,
+.account-card .account-note[role="alert"] {
+  grid-column: 1 / -1;
+  scroll-margin-block: 18px;
+  padding-bottom: 10px;
+  overflow-wrap: anywhere;
+}
 .account-remove:hover { background: #efdfd8; }
 @media (max-width: 1050px) {
   .account-layout { width: 90%; gap: 5%; grid-template-columns: .85fr 1.15fr; }

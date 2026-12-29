@@ -527,6 +527,8 @@ export default function Account() {
   const [user, setUser] = useState<Profile | null>(null);
   const [guest, setGuest] = useState<string[] | null>(null);
   const [temporary, setTemporary] = useState(false);
+  const [bookmarkError, setBookmarkError] = useState<string | null>(null);
+  const warning = useRef<HTMLParagraphElement>(null);
   const [choice, setChoice] = useState(initialChoice);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<Message | null>(null);
@@ -540,6 +542,13 @@ export default function Account() {
   const outline = outlines[choice.course];
   const allSaved = outline.every(unit => unit.lessons.every(topic => savedIds.has(topic.id)));
   const chosen = savedIds.has(choice.topic) ? undefined : bookmarkTopics.get(choice.topic);
+  // Long bookmark lists can put feedback far below the action on a phone.
+  // Keep focus on the current control and only scroll when the notice is clipped.
+  useEffect(() => {
+    if (bookmarkError || (temporary && guest)) {
+      warning.current?.scrollIntoView({ block: "nearest", behavior: "instant" });
+    }
+  }, [bookmarkError, temporary, guest]);
   const recovering = mail && resetEmail !== null;
   const showForm = !saved && (status === "ready" || status === "passwordOnly");
 
@@ -567,6 +576,7 @@ export default function Account() {
         const showRegistration = !user && requestId === 1 && registerLink;
         setInitialMode(showRegistration ? "register" : "login");
         setMessage(null);
+        setBookmarkError(null);
         setChoice(initialChoice);
         try {
           if (user || showRegistration) sessionStorage.removeItem(openGuest);
@@ -607,6 +617,7 @@ export default function Account() {
   }
 
   function clear() {
+    setBookmarkError(null);
     setMessage(null);
     setNotice(null);
   }
@@ -626,7 +637,7 @@ export default function Account() {
     }
   }
 
-  async function perform(action: () => Promise<void>) {
+  async function perform(action: () => Promise<void>, bookmarkTarget?: string) {
     if (busy) return;
     clear();
     setBusy(true);
@@ -639,6 +650,8 @@ export default function Account() {
         setChoice(initialChoice);
         setMessage(reason);
         if (reason === "changed") setStatus("failed");
+      } else if (bookmarkTarget) {
+        setBookmarkError(bookmarkTarget);
       } else {
         const formError = formErrors.find(key => key === reason);
         setMessage(formError ?? (reason === "cancelled" || reason === "denied" ? "cancelled" : "failure"));
@@ -696,11 +709,14 @@ export default function Account() {
         const others = guest.filter(id => id !== lesson);
         const updated = save ? [lesson, ...others] : others;
         setGuest(updated);
-        try { localStorage.setItem(guestKey, JSON.stringify(updated)); }
+        try {
+          localStorage.setItem(guestKey, JSON.stringify(updated));
+          setTemporary(false);
+        }
         catch { setTemporary(true); }
       }
       setChoice(prev => ({ ...prev, topic: "" }));
-    });
+    }, save ? "add" : lesson);
   }
 
   function leave() {
@@ -765,13 +781,15 @@ export default function Account() {
                   update={fields => setUser(current => current?.number !== user.number ? current :
                     fields ? { ...current, ...fields } : null)} />}
                 <h2>{t.saved}</h2>
-                {!user && <p className="account-note">{temporary ? t.temporary : t.privateNote}</p>}
+                {!user && <p className="account-note" role={temporary ? "alert" : undefined}
+                  ref={temporary ? warning : undefined}>{temporary ? t.temporary : t.privateNote}</p>}
                 <form onSubmit={event => { event.preventDefault(); if (chosen) bookmark(chosen.id, true); }}>
                   <label htmlFor="account-course">{t.selectCourse}</label>
                   <div className="account-picker account-course">
                     <select id="account-course" disabled={busy} value={choice.course}
                       onChange={event => {
                         const course = bookmarkCourses.find(id => id === event.target.value);
+                        setBookmarkError(null);
                         if (course) setChoice({ course, topic: "" });
                       }}>
                       {bookmarkCourses.map(id => <option key={id} value={id}>{courseName(id, code)}</option>)}
@@ -782,7 +800,10 @@ export default function Account() {
                   <div className="account-choice">
                     <div className="account-picker">
                       <select id="account-lesson" disabled={busy || allSaved}
-                        value={chosen?.id ?? ""} onChange={event => setChoice({ ...choice, topic: event.target.value })}>
+                        value={chosen?.id ?? ""} onChange={event => {
+                          setBookmarkError(null);
+                          setChoice({ ...choice, topic: event.target.value });
+                        }}>
                         <option value="">{allSaved ? t.all : course.syllabus}</option>
                         {outline.map(unit => (
                           <optgroup key={unit.id} label={unit.id + " · " + unit[code]}>
@@ -798,6 +819,7 @@ export default function Account() {
                     </div>
                     <button className="account-add account-primary" disabled={!chosen || busy}>{t.save}</button>
                   </div>
+                  {bookmarkError === "add" && <p ref={warning} className="account-bookmark-error" role="alert">{t.failure}</p>}
                 </form>
                 <div aria-live="polite">
                   <p className="account-note">{saved.length ? t.hint : t.empty}</p>
@@ -808,6 +830,7 @@ export default function Account() {
                         <CourseLink lesson={id}><span>{id} · {courseName(item.course, code)}</span>{item[code]}</CourseLink>
                         <button className="account-remove" disabled={busy} onClick={() => bookmark(id, false)}
                           title={t.remove} aria-label={t.remove + " " + id + " · " + item[code]}>×</button>
+                        {bookmarkError === id && <p ref={warning} className="account-bookmark-error" role="alert">{t.failure}</p>}
                       </li>;
                     })}
                   </ul>}

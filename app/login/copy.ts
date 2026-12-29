@@ -61,7 +61,7 @@ const en = {
   failure: "We couldn’t complete the request. Check your connection and try again.",
   expired: "Your session ended. Sign in again.",
   changed: "Your account changed in another tab. Refresh this page before continuing.",
-  temporary: "Browser storage is unavailable. Guest bookmarks will disappear when you leave the page.",
+  temporary: "This browser can’t save changes. When you reload, you may see your previous bookmarks again.",
   retry: "Retry",
 };
 
@@ -128,7 +128,7 @@ export const copy: Record<SiteLanguageCode, typeof en> = {
     failure: "Не удалось выполнить запрос. Проверьте подключение и попробуйте ещё раз.",
     expired: "Сеанс завершён. Войдите заново.",
     changed: "Данные изменились в другой вкладке. Обновите страницу, чтобы продолжить.",
-    temporary: "Браузер не разрешает сохранять данные. Гостевые закладки исчезнут при уходе со страницы.",
+    temporary: "Браузер не может сохранить изменения. После обновления страницы могут вернуться прежние закладки.",
     retry: "Повторить",
   },
   es: {
@@ -192,7 +192,7 @@ export const copy: Record<SiteLanguageCode, typeof en> = {
     failure: "No se pudo completar la solicitud. Verifica tu conexión e inténtalo de nuevo.",
     expired: "Tu sesión terminó. Vuelve a entrar.",
     changed: "La cuenta cambió en otra pestaña. Actualiza la página para continuar.",
-    temporary: "Este navegador no permite guardar datos. Los favoritos de invitado se perderán al salir de la página.",
+    temporary: "El navegador no puede guardar los cambios. Al recargar la página pueden volver a aparecer los favoritos anteriores.",
     retry: "Reintentar",
   },
   uk: {
@@ -256,7 +256,7 @@ export const copy: Record<SiteLanguageCode, typeof en> = {
     failure: "Не вдалося виконати запит. Перевірте з’єднання та спробуйте ще раз.",
     expired: "Сеанс завершено. Увійдіть знову.",
     changed: "Дані змінилися в іншій вкладці. Оновіть сторінку, щоб продовжити.",
-    temporary: "Браузер не дозволяє зберігати дані. Гостьові закладки зникнуть, коли ви залишите сторінку.",
+    temporary: "Браузер не може зберегти зміни. Після оновлення сторінки можуть повернутися попередні закладки.",
     retry: "Повторити",
   },
 };
