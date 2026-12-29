@@ -131,14 +131,18 @@ export function searchProgram(code: SiteLanguageCode, query: string, course: Cou
   const outline = outlines[course];
   const terms = normalize(query).split(/\s+/);
   if (!terms[0]) return outline;
+  // A learner can search public titles in another language without switching the UI.
+  const languages = new Set<SiteLanguageCode>([code, "ru", "en", "es", "uk"]);
+  const titles = (item: Record<SiteLanguageCode, string>) =>
+    Array.from(languages, (lang) => item[lang]).join(" ");
   return outline.map((unit) => {
-    const heading = normalize(`M${unit.id} М${unit.id} ${unit[code]}`);
+    const heading = normalize(`M${unit.id} М${unit.id} ${titles(unit)}`);
     const remaining = terms.filter((term) => !heading.includes(term));
     if (!remaining.length) return unit;
     return {
       ...unit,
       lessons: unit.lessons.filter((lesson) => {
-        const text = normalize(`${lesson.id} ${lesson[code]}`);
+        const text = normalize(`${lesson.id} ${titles(lesson)}`);
         return remaining.every((term) => text.includes(term));
       }),
     };
