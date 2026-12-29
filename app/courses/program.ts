@@ -114,6 +114,11 @@ export const program = modules.map((unit) => ({
 export const outlines = { manicure: program, gel: gelOutline, modeling, strengthening };
 export type Course = keyof typeof outlines;
 
+// Public bookmark labels only. This index does not define enrollment or progress.
+export const bookmarkCourses = Object.keys(outlines) as Course[];
+export const bookmarkTopics = new Map(bookmarkCourses.flatMap(course =>
+  outlines[course].flatMap(unit => unit.lessons.map(topic => [topic.id, { ...topic, course }] as const))));
+
 function normalize(value: string) {
   return value.toLowerCase()
     .replace(/[’'ʼ]/g, "")

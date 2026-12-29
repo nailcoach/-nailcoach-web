@@ -7,6 +7,10 @@ import { createProgressHandler } from "../server/student-progress.mjs";
 import { createAdminHandler } from "../server/admin.mjs";
 import { digest, studentFile } from "../server/account-session.mjs";
 import { emailId } from "../server/student-password.mjs";
+import manicure from "../app/courses/lessons.json" with { type: "json" };
+import gel from "../app/courses/gel-outline.json" with { type: "json" };
+import modeling from "../app/courses/modeling-outline.json" with { type: "json" };
+import strengthening from "../app/courses/strengthening-outline.json" with { type: "json" };
 
 const origin = "https://school.example";
 const owner = "owner@example.org";
@@ -382,6 +386,104 @@ function progressFixture(t) {
 
 const blankProgress = { current: null, step: null, completed: [], updatedAt: null };
 const sync = { action: "sync", baseUpdatedAt: null, current: "00.2", step: 2, completed: ["00.1"] };
+
+const outlines = [gel, modeling, strengthening].map(course =>
+  course.flatMap(module => module.lessons.map(lesson => lesson.id)));
+const bookmarkIds = [...manicure.map(lesson => lesson.id), ...outlines.flat()];
+
+test("all four public outlines can be bookmarked and reopened without enrollment", async t => {
+  const f = progressFixture(t);
+  const teacher = await f.confirmed();
+  const full = await f.grant(teacher.session);
+  const student = await f.confirmed(other);
+  const lookup = async () => (await f.req(full, { action: "lookup", email: other })).body.row;
+  const original = await lookup();
+  const save = (lesson, save = true) => f.req(student.session,
+    { action: "bookmark", number: student.number, lesson, save }, f.account);
+  assert.deepEqual([manicure.length, ...outlines.map(ids => ids.length)], [63, 23, 16, 14]);
+  assert.equal(new Set(bookmarkIds).size, 116);
+  for (const lesson of bookmarkIds) assert.equal((await save(lesson)).status, 200);
+  const expected = [...bookmarkIds].reverse();
+  const loggedInAgain = await f.login(other, false);
+  const profile = await f.self(loggedInAgain);
+  assert.deepEqual(profile.saved, expected);
+  assert.equal(profile.studyAccess, undefined);
+  assert.equal(profile.progress, undefined);
+  assert.equal(profile.learning, undefined);
+  assert.deepEqual((await f.self(teacher)).saved, []);
+  const row = await lookup();
+  assert.deepEqual(row.saved, expected);
+  assert.equal(row.savedCount, 116);
+  assert.equal(row.ref, original.ref);
+  const directory = (await f.req(full, list)).body.rows;
+  assert.deepEqual(directory.find(r => r.number === student.number), row);
+  assert.equal(directory.find(r => r.number === teacher.number).savedCount, 0);
+
+  for (const lesson of ["00.1", ...outlines.map(ids => ids[0])]) {
+    const moved = (await save(lesson)).body.user.saved;
+    expected.splice(expected.indexOf(lesson), 1);
+    assert.deepEqual(moved, [lesson, ...expected]);
+    assert.deepEqual((await save(lesson, false)).body.user.saved, expected);
+  }
+  assert.deepEqual((await f.self(loggedInAgain)).saved, expected);
+  assert.deepEqual((await lookup()).saved, expected);
+  assert.equal((await lookup()).savedCount, 112);
+});
+
+test("guests cannot write server bookmarks and a learner cannot save invalid or foreign entries", async t => {
+  const f = progressFixture(t);
+  const student = await f.confirmed(other);
+  const teacher = await f.confirmed();
+  const bookmark = { action: "bookmark", number: student.number, lesson: "GL01.1", save: true };
+  assert.equal(await f.self({ session: "" }), null);
+  assert.equal((await f.req("", bookmark, f.account)).status, 401);
+  assert.equal((await f.req(teacher.session, bookmark, f.account)).status, 409);
+  for (const lesson of [null, 1, {}, ["00.1"], "", "GL01", "gl01.1", "MD01.99", "ST01.1 ", "99.1"]) {
+    for (const save of [true, false]) {
+      const res = await f.req(student.session, { ...bookmark, lesson, save }, f.account);
+      assert.equal(res.status, 400);
+      assert.deepEqual(res.body, { error: "invalid" });
+    }
+  }
+  assert.equal((await f.req(student.session, { ...bookmark, save: "true" }, f.account)).status, 400);
+  assert.deepEqual((await f.self(student)).saved, []);
+  assert.deepEqual((await f.self(teacher)).saved, []);
+});
+
+test("extra bookmark IDs do not expand teacher marks or the mobile progress packet", async t => {
+  const f = progressFixture(t);
+  const full = await f.grant((await f.confirmed()).session);
+  const student = await f.confirmed(other);
+  const token = await f.connect(student);
+  const lookup = async () => (await f.req(full, { action: "lookup", email: other })).body.row;
+  const original = await lookup();
+  const base = { action: "saveLearning", level: "beginner", ref: original.ref, current: null, completed: [] };
+  for (const id of outlines.flat()) {
+    f.advance(4000); // Keep simulated instructor requests within the existing rate limit.
+    for (const fields of [{ current: id }, { completed: [id] }]) {
+      assert.equal((await f.req(full, { ...base, ...fields })).status, 400);
+    }
+    for (const fields of [{ current: id, step: 1 }, { completed: [id] }]) {
+      assert.equal((await f.app({ ...sync, ...fields }, token)).status, 400);
+    }
+  }
+  assert.deepEqual(await lookup(), original);
+  assert.deepEqual((await f.read(token)).body.progress, blankProgress);
+  assert.equal((await f.app(sync, token)).status, 200);
+  const edited = await f.req(full, { ...base, current: "13.1", completed: ["00.1"] });
+  assert.equal(edited.status, 200);
+  const { learning, progress } = edited.body.row;
+  for (const lesson of outlines.map(ids => ids[0])) {
+    const res = await f.req(student.session, { action: "bookmark", lesson, number: student.number, save: true }, f.account);
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.body.user.learning, learning);
+    assert.deepEqual(res.body.user.progress, progress);
+  }
+  const final = await lookup();
+  assert.equal(final.savedCount, 3);
+  assert.deepEqual(final.learning, learning);
+  assert.deepEqual(final.progress, progress);
+});
 
 function deniedApp(response) {
   assert.ok(response.status >= 400 && response.status < 500, "expected client error, got " + response.status);

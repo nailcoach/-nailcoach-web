@@ -8,7 +8,7 @@ import SiteHeader, { CourseLink } from "../site-header";
 import { useSiteLanguage, type SiteLanguageCode } from "../site-language";
 import { accountFetch, setVisitSession } from "../visit-tracker";
 import { copy as courses } from "../courses/copy";
-import { program } from "../courses/program";
+import { bookmarkCourses, bookmarkTopics, outlines, type Course } from "../courses/program";
 import lessons from "../courses/lessons.json";
 import { copy } from "./copy";
 import ProgressPanel from "./progress-panel";
@@ -19,6 +19,13 @@ const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 const guestKey = "nailcoach:guest-bookmarks";
 const openGuest = "nailcoach:guest-open";
 const topics = new Map(lessons.map(item => [item.id, item]));
+const initialChoice: { course: Course; topic: string } = { course: "manicure", topic: "" };
+
+function courseName(course: Course, code: SiteLanguageCode) {
+  if (course !== "manicure") return bookLabels(course, code).title;
+  return courses[code].title + " " + courses[code].subtitle;
+}
+
 type Profile = StudentProgress & {
   number: string;
   saved: string[];
@@ -55,7 +62,7 @@ async function request(body?: object) {
 
 function readGuest(): string[] {
   const value = JSON.parse(localStorage.getItem(guestKey) || "[]");
-  return Array.isArray(value) ? [...new Set<string>(value.filter(id => topics.has(id)))] : [];
+  return Array.isArray(value) ? [...new Set<string>(value.filter(id => bookmarkTopics.has(id)))] : [];
 }
 
 function Mark() {
@@ -520,7 +527,7 @@ export default function Account() {
   const [user, setUser] = useState<Profile | null>(null);
   const [guest, setGuest] = useState<string[] | null>(null);
   const [temporary, setTemporary] = useState(false);
-  const [selected, setSelected] = useState("");
+  const [choice, setChoice] = useState(initialChoice);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<Message | null>(null);
   const [mail, setMail] = useState(false);
@@ -529,7 +536,10 @@ export default function Account() {
   const [notice, setNotice] = useState<"resetDone" | "deleted" | "deletedKey" | null>(null);
   const updates = useRef<BroadcastChannel | null>(null);
   const saved = user?.saved ?? guest;
-  const chosen = topics.get(selected);
+  const savedIds = new Set(saved);
+  const outline = outlines[choice.course];
+  const allSaved = outline.every(unit => unit.lessons.every(topic => savedIds.has(topic.id)));
+  const chosen = savedIds.has(choice.topic) ? undefined : bookmarkTopics.get(choice.topic);
   const recovering = mail && resetEmail !== null;
   const showForm = !saved && (status === "ready" || status === "passwordOnly");
 
@@ -557,7 +567,7 @@ export default function Account() {
         const showRegistration = !user && requestId === 1 && registerLink;
         setInitialMode(showRegistration ? "register" : "login");
         setMessage(null);
-        setSelected("");
+        setChoice(initialChoice);
         try {
           if (user || showRegistration) sessionStorage.removeItem(openGuest);
           setGuest(!user && sessionStorage.getItem(openGuest) === "1" ? readGuest() : null);
@@ -575,6 +585,7 @@ export default function Account() {
       try {
         const items = readGuest();
         setGuest(prev => prev ? items : null);
+        setChoice(prev => items.includes(prev.topic) ? { ...prev, topic: "" } : prev);
       } catch { setTemporary(true); }
     };
     refresh();
@@ -605,7 +616,7 @@ export default function Account() {
     setNotice(null);
     setInitialMode("login");
     setMessage(null);
-    setSelected("");
+    setChoice(initialChoice);
     try {
       sessionStorage.setItem(openGuest, "1");
       setGuest(readGuest());
@@ -625,7 +636,7 @@ export default function Account() {
       const reason = error instanceof Error ? error.message : "";
       if (reason === "expired" || reason === "changed") {
         setUser(null);
-        setSelected("");
+        setChoice(initialChoice);
         setMessage(reason);
         if (reason === "changed") setStatus("failed");
       } else {
@@ -642,7 +653,7 @@ export default function Account() {
     setInitialMode("login");
     setUser(student);
     setGuest(null);
-    setSelected("");
+    setChoice(initialChoice);
     notify();
   }
 
@@ -688,7 +699,7 @@ export default function Account() {
         try { localStorage.setItem(guestKey, JSON.stringify(updated)); }
         catch { setTemporary(true); }
       }
-      setSelected("");
+      setChoice(prev => ({ ...prev, topic: "" }));
     });
   }
 
@@ -702,7 +713,7 @@ export default function Account() {
         try { sessionStorage.removeItem(openGuest); } catch { setTemporary(true); }
         setGuest(null);
       }
-      setSelected("");
+      setChoice(initialChoice);
     });
   }
 
@@ -754,37 +765,49 @@ export default function Account() {
                   update={fields => setUser(current => current?.number !== user.number ? current :
                     fields ? { ...current, ...fields } : null)} />}
                 <h2>{t.saved}</h2>
-                <p>{course.title} {course.subtitle}</p>
                 {!user && <p className="account-note">{temporary ? t.temporary : t.privateNote}</p>}
                 <form onSubmit={event => { event.preventDefault(); if (chosen) bookmark(chosen.id, true); }}>
+                  <label htmlFor="account-course">{t.selectCourse}</label>
+                  <div className="account-picker account-course">
+                    <select id="account-course" disabled={busy} value={choice.course}
+                      onChange={event => {
+                        const course = bookmarkCourses.find(id => id === event.target.value);
+                        if (course) setChoice({ course, topic: "" });
+                      }}>
+                      {bookmarkCourses.map(id => <option key={id} value={id}>{courseName(id, code)}</option>)}
+                    </select>
+                    <span className="account-value" aria-hidden="true">{courseName(choice.course, code)}</span>
+                  </div>
                   <label htmlFor="account-lesson">{t.select}</label>
                   <div className="account-choice">
-                    <select id="account-lesson" disabled={busy || saved.length === lessons.length}
-                      value={selected} onChange={event => setSelected(event.target.value)}>
-                      <option value="">{saved.length === lessons.length ? t.all : course.syllabus}</option>
-                      {program.map(unit => (
-                        <optgroup key={unit.id} label={unit.id + " · " + unit[code]}>
-                          {unit.lessons.map(topic => (
-                            <option key={topic.id} value={topic.id} disabled={saved.includes(topic.id)}>
-                              {topic.id} · {topic[code]}
-                            </option>
-                          ))}
-                        </optgroup>
-                      ))}
-                    </select>
-                    <button className="account-add account-primary" disabled={!chosen || busy || saved.includes(selected)}>{t.save}</button>
+                    <div className="account-picker">
+                      <select id="account-lesson" disabled={busy || allSaved}
+                        value={chosen?.id ?? ""} onChange={event => setChoice({ ...choice, topic: event.target.value })}>
+                        <option value="">{allSaved ? t.all : course.syllabus}</option>
+                        {outline.map(unit => (
+                          <optgroup key={unit.id} label={unit.id + " · " + unit[code]}>
+                            {unit.lessons.map(topic => (
+                              <option key={topic.id} value={topic.id} disabled={savedIds.has(topic.id)}>
+                                {topic.id} · {topic[code]}
+                              </option>
+                            ))}
+                          </optgroup>
+                        ))}
+                      </select>
+                      <span className="account-value" aria-hidden="true">{chosen ? chosen.id + " · " + chosen[code] : allSaved ? t.all : course.syllabus}</span>
+                    </div>
+                    <button className="account-add account-primary" disabled={!chosen || busy}>{t.save}</button>
                   </div>
-                  {chosen && <p className="account-selected">{chosen[code]}</p>}
                 </form>
                 <div aria-live="polite">
                   <p className="account-note">{saved.length ? t.hint : t.empty}</p>
                   {saved.length > 0 && <ul className="account-saved">
                     {saved.map(id => {
-                      const item = topics.get(id);
+                      const item = bookmarkTopics.get(id);
                       return item && <li key={id}>
-                        <CourseLink lesson={id}><span>{id}</span>{item[code]}</CourseLink>
+                        <CourseLink lesson={id}><span>{id} · {courseName(item.course, code)}</span>{item[code]}</CourseLink>
                         <button className="account-remove" disabled={busy} onClick={() => bookmark(id, false)}
-                          title={t.remove} aria-label={t.remove + " " + item[code]}>×</button>
+                          title={t.remove} aria-label={t.remove + " " + id + " · " + item[code]}>×</button>
                       </li>;
                     })}
                   </ul>}
@@ -794,7 +817,7 @@ export default function Account() {
                     setNotice(user.method === "passkey" ? "deletedKey" : "deleted");
                     setVerificationSent(false);
                     setUser(null);
-                    setSelected("");
+                    setChoice(initialChoice);
                     setInitialMode("login");
                     notify();
                   }} />}

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { SiteLanguageCode } from "../site-language";
-import { program } from "../courses/program";
+import { bookmarkTopics, program } from "../courses/program";
 import { copy as courseCopy } from "../courses/copy";
 import { completedLessons, progressCopy, type AppProgress } from "../login/progress-copy";
 import { bookLabels, bookTotals, books, type Book, trialTotal, type StudyProgress } from "../login/study-copy";
@@ -44,7 +44,7 @@ type CardProps = Locale & {
 };
 
 const lessons = program.flatMap(unit => unit.lessons);
-const byId = new Map(lessons.map(lesson => [lesson.id, lesson]));
+// Bookmarks use every public outline. The manual progress editor remains scoped to manicure.
 const total = lessons.length;
 
 export function fullName(row: Row) {
@@ -52,7 +52,7 @@ export function fullName(row: Row) {
 }
 
 function lessonLabel(id: string, lang: SiteLanguageCode) {
-  const lesson = byId.get(id);
+  const lesson = bookmarkTopics.get(id);
   return lesson ? id + " · " + lesson[lang] : id;
 }
 
@@ -154,7 +154,7 @@ function StudyStats({ study, lang, t, course = "trial" }: Locale & {
   const labels = progressCopy[lang];
   const title = course !== "trial" ? bookLabels(course,lang).title : t.trialTitle;
   const lessonCount = course !== "trial" ? bookTotals[course] : trialTotal;
-  const label = (id: string) => course !== "trial" ? id : lessonLabel(id, lang);
+  const label = (id: string) => lessonLabel(id, lang);
   const sum = (field: "correct" | "questions" | "attempts") =>
     study.lessons.reduce((total, lesson) => total + lesson[field], 0);
   const recent = study.lessons.flatMap(lesson => lesson.history.map(event => ({ ...event, id: lesson.id })))

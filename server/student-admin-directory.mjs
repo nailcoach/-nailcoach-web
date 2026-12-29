@@ -5,6 +5,7 @@ import { progressFields } from "./student-progress.mjs";
 import { visitStats } from "./student-visits.mjs";
 import { isOwner } from "./account-session.mjs";
 import lessons from "../app/courses/lessons.json" with { type: "json" };
+import { savedBookmarks } from "./bookmark-catalog.mjs";
 import { emailId, normalizeEmail } from "./student-password.mjs";
 
 const prefix = "students/v1/";
@@ -41,7 +42,7 @@ async function rowFor(student, id, secret, owner) {
   if (!student?.password && !student?.key) return null;
   const email = (await readEmail(student, id, secret)) ??
     (isOwner(id, student, owner, secret) ? owner : null);
-  const saved = lessonIds(student.saved);
+  const saved = savedBookmarks(student.saved);
   const { level, current, completed, updatedAt } = student.learning ?? {};
   const done = lessonIds(completed);
   const login = timestamp(student.lastLoginAt) ?? legacyLogin(student.sessions);

@@ -16,9 +16,8 @@ import { recordVisit } from "./student-visits.mjs";
 import { bindEmail, identityFields, invalidExperience, invalidYears, matchesAddress, readEmail } from "./student-contact.mjs";
 import { consumeCode, prepareCode } from "./account-mail.mjs";
 import { checkPassword, emailId, newPassword, normalizeEmail, passwordInput, passwordStudent } from "./student-password.mjs";
-import lessons from "../app/courses/lessons.json" with { type: "json" };
+import { isBookmarkLesson, savedBookmarks } from "./bookmark-catalog.mjs";
 
-const allowedLessons = new Set(lessons.map(({ id }) => id));
 const challengeTTL = 120;
 const sessionTTL = 12 * 60 * 60;
 const ticket = "__Host-nc-ticket";
@@ -27,7 +26,7 @@ const profile = (id, student, email, owner = false) => ({
   ...identityFields(student),
   ...learnerProgressFields(student),
   ...(email && { email }),
-  number: id.slice(0, 8), saved: student.saved,
+  number: id.slice(0, 8), saved: savedBookmarks(student.saved),
   method: student.password ? "password" : "passkey", verified: student.verified === true,
 });
 
@@ -409,7 +408,7 @@ export function createAccountHandler(origin, store, sendMail = null, defer = nul
       await store.write(studentFile(id), value, etag);
       return reply({ user: null }, 200, clearSession());
     }
-    if (!allowedLessons.has(body.lesson) || typeof body.save !== "boolean") {
+    if (!isBookmarkLesson(body.lesson) || typeof body.save !== "boolean") {
       return reply({ error: "invalid" }, 400);
     }
     recordVisit(value);
