@@ -16,6 +16,7 @@ type Library = {
   modules?: { id: string; title: string; outcome: string; lessonIds: string[] }[];
 };
 export type Lesson = Omit<Summary, "steps"> & {
+  visual?: import("./visual-lesson").Visual;
   blocks: Array<{ id: string } & (
     | { type: "text"; title: string; text: string }
     | { type: "question"; question: string; options: { id: string; text: string }[] }
@@ -75,7 +76,8 @@ async function request(book: Book | null | undefined, body?: object, read?: {res
 // with navigation and discard late responses on sign-out or profile changes.
 export class StudySession {
   private readonly book = selectedBook();
-  private target = savedTarget();
+  readonly linkedLesson = savedTarget();
+  private target = this.linkedLesson;
   private view = initial;
   private listeners = new Set<() => void>();
   private generation = 0;

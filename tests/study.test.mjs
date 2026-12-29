@@ -7,6 +7,7 @@ import { digest, session, studentFile } from "../server/account-session.mjs";
 import { emailId } from "../server/student-password.mjs";
 import { books, openBook, privateBooks } from "../server/study-books.mjs";
 import { decodeBook, decodeGelPacket, decodePacket, provisionRoster, studyAccess, validStudyLessons } from "../server/study-access.mjs";
+import { decodeVisual } from "../server/study-visual.mjs";
 import { createStudyHandler, studyFields } from "../server/student-study.mjs";
 import { createAccountHandler } from "../server/student-account.mjs";
 
@@ -33,7 +34,7 @@ function packetFor(a,b) {
     })) };
 }
 
-async function fixture() {
+async function fixture(kit) {
   const rows = new Map();
   const store = {
     async read(path) { return structuredClone(rows.get(path)) ?? null; },
@@ -59,7 +60,7 @@ async function fixture() {
   const pupil = await add(opaque());
   const other = await add(opaque());
   const packet = packetFor(owner,pupil);
-  const handler = createStudyHandler(origin,store,email,packet);
+  const handler = createStudyHandler(origin,store,email,packet,kit);
   async function request(person,body,headers={},method=body?"POST":"GET",route=handler,query="") {
     const req = new Request(origin+"/api/study"+query,{method,body:JSON.stringify(body),
       headers:{cookie:person?.cookie ?? "",origin,"content-type":"application/json",...headers}});
@@ -494,8 +495,8 @@ test("private releases load after access checks, retry on failure and cache only
   assert.equal(counter,2);
 });
 
-async function studyViews() {
-  const f = await fixture();
+async function studyViews(kit) {
+  const f = await fixture(kit);
   assert.ok(await f.pin());
   for (const [course,{prefix,lengths}] of Object.entries(books)) f.packet[course] = courseTwo(prefix,lengths);
   function read(person,query,headers) {
@@ -503,6 +504,85 @@ async function studyViews() {
   }
   return {...f,read};
 }
+
+test("unknown and missing private diagram packages are ignored", () => {
+  for (const value of [null, undefined, "", "broken", brotliCompressSync("{}").toString("base64")])
+    assert.equal(decodeVisual(value),undefined);
+});
+
+async function visualFixture() {
+  const f = await studyViews({frames:[{label:"Test frame"}],video:{title:"Placeholder"}});
+  const lesson = f.packet.gel.lessons.find(l => l.id === "GL03.2");
+  const suffixes = ["text-1","text-2","question-1","question-2","practice","feedback"];
+  for (const [i,block] of lesson.blocks.entries()) block.id = lesson.id+"-"+suffixes[i];
+  lesson.blocks[4].exampleAnswer = "Fixture-only draft";
+  lesson.blocks[5].practiceBlockId = lesson.blocks[4].id;
+  const open = (person,id=lesson.id,course="gel") => f.request(person,
+    {action:"open",lesson:id,number:person?.number ?? f.owner.number},{},"POST",undefined,"?course="+course);
+  const resume = (person,id=lesson.id,course="gel") => f.read(person,"course="+course+"&resume="+id);
+  return {...f,lesson,open,resume};
+}
+
+test("GL03.2 visuals accompany only the private reader, never the index or saved records", async () => {
+  const {owner,pupil,other,read,rows,lesson,open,resume} = await visualFixture();
+  for (const person of [null,other]) {
+    for (const response of [await open(person),await resume(person)]) {
+      assert.equal(response.status,person ? 403 : 401);
+      assert.doesNotMatch(JSON.stringify(response.data),/"visual"|"frames"|"video"/);
+    }
+  }
+  for (const person of [owner,pupil]) {
+    assert.equal((await resume(person)).data.resume,undefined);
+    const opened = await open(person);
+    assert.equal(opened.status,200);
+    const {visual,blocks} = opened.data.lesson;
+    assert.ok(visual?.frames && typeof visual.frames === "object" && Object.keys(visual.frames).length);
+    assert.ok(visual.video && typeof visual.video === "object" && !Array.isArray(visual.video));
+    assert.deepEqual(blocks.map(b => b.id),lesson.blocks.map(b => b.id));
+    const before = structuredClone(rows);
+    const restored = await resume(person);
+    assert.equal(restored.status,200);
+    assert.deepEqual(restored.data.resume,opened.data.lesson);
+    for (const response of [opened,restored]) {
+      assert.doesNotMatch(JSON.stringify(response.data),/correctAnswer|exampleAnswer|Test solution|Fixture-only draft/);
+    }
+    const index = await read(person,"course=gel");
+    assert.equal(index.status,200);
+    assert.ok(index.data.records[lesson.id]);
+    for (const value of [index.data,opened.data.record,rows.get(studentFile(person.id)).value]) {
+      assert.doesNotMatch(JSON.stringify(value),/"visual"|"frames"|"video"/);
+    }
+    assert.deepEqual(rows,before);
+  }
+});
+
+test("GL03.2 visuals are omitted for another lesson, another course or a changed block layout", async () => {
+  const {owner,packet,lesson,open,resume} = await visualFixture();
+  async function ordinary(id,course) {
+    const opened = await open(owner,id,course);
+    assert.equal(opened.status,200);
+    assert.ok(!Object.hasOwn(opened.data.lesson,"visual"));
+    assert.deepEqual((await resume(owner,id,course)).data.resume,opened.data.lesson);
+  }
+  const sibling = packet.gel.lessons.find(l => l.id === "GL03.1");
+  sibling.blocks = lesson.blocks.map(block => ({...block,id:block.id.replace(lesson.id,sibling.id)}));
+  sibling.blocks[5].practiceBlockId = sibling.blocks[4].id;
+  await ordinary(sibling.id,"gel");
+  // Exercise the reader independently of the production packet validator.
+  packet.modeling.lessons.push(structuredClone(lesson));
+  await ordinary(lesson.id,"modeling");
+  const original = lesson.blocks;
+  for (const mutate of [
+    blocks => { blocks[1].id += "-changed"; },
+    blocks => { blocks[0] = {...blocks[2],id:blocks[0].id}; },
+    blocks => { [blocks[0],blocks[1]] = [blocks[1],blocks[0]]; },
+    blocks => { blocks.push({type:"text",id:lesson.id+"-extra",text:"Extra"}); },
+  ]) {
+    lesson.blocks = structuredClone(original);
+    mutate(lesson.blocks);
+    await ordinary(lesson.id,"gel");
+  }
+});
 
 test("resume and review recheck the session, roster and origin before loading private lessons", async () => {
   const {read,owner,pupil,other,packet} = await studyViews();

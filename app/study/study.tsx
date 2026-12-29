@@ -10,9 +10,11 @@ import { copy, type Labels } from "./copy";
 import { DraftComparison, draftLabels } from "./draft-comparison";
 import { CoursePractice, practiceLabels, PracticeReview } from "./practice-review";
 import { resumeLesson, reviewCount, validStep } from "./recall";
+import { VideoSlot, VisualStep, visualLabels } from "./visual-lesson";
+import type { SiteLanguageCode } from "../site-language";
 import { StudySession, type Lesson, type Progress } from "./session";
 
-type Reader = { detail?: ReturnType<typeof bookLabels>; locked: boolean; t: Labels; lesson: Lesson; progress: Progress; session: StudySession; disabled: boolean };
+type Reader = { code: SiteLanguageCode; detail?: ReturnType<typeof bookLabels>; locked: boolean; t: Labels; lesson: Lesson; progress: Progress; session: StudySession; disabled: boolean };
 function Items({ items }: { items: string[] }) {
   return <ul lang="ru">{items.map((item,i) => <li key={i}>{item}</li>)}</ul>;
 }
@@ -40,11 +42,12 @@ function pendingSteps(lesson: Lesson, progress: Progress, t: Labels) {
   return remaining;
 }
 
-function Recap({ t, lesson, progress, session, disabled }: Reader) {
+function Recap({ t, lesson, progress, session, disabled, code }: Reader) {
   const info = lesson.reinforcement;
   const remaining = pendingSteps(lesson,progress,t);
   return <>
     <h2>{t.summary}</h2>
+    {lesson.visual && progress.exampleAnswer && <VisualStep visual={lesson.visual} code={code} step={progress.step} checked/>}
     <Items items={progress.keyPoints ?? info.keyPoints}/>
     <h3>{t.rule}</h3><p lang="ru">{info.decisionRule}</p>
     <h3>{t.mistake}</h3><p lang="ru">{info.typicalMistake}</p>
@@ -68,14 +71,18 @@ function Block(props: Reader) {
   const { t, lesson, progress, session, disabled, locked } = props;
   const block = lesson.blocks[progress.step];
   if (!block) return <Recap {...props}/>;
+  const figure = lesson.visual && <VisualStep visual={lesson.visual} code={props.code}
+    step={progress.step} checked={!!progress.exampleAnswer}/>;
   if (block.type === "text") return <>
     <h2 lang="ru">{block.title}</h2>
+    {figure}
     <div className="study-text" lang="ru">{block.text}</div>
   </>;
   if (block.type === "question") {
     const result = progress.answers[block.id];
     return <>
       <h2 lang="ru">{block.question}</h2>
+      {figure}
       <div className="study-options" lang="ru">
         {block.options.map(option => <button key={option.id} data-option={option.id}
           aria-pressed={result?.option === option.id} disabled={disabled || locked || result?.correct}
@@ -94,7 +101,9 @@ function Block(props: Reader) {
   const taskLabel = practiceLabel(lesson,practiceId,t);
   if (block.type === "practice") return <section className="study-practice" data-practice-id={practiceId}>
     {taskLabel && <p className="study-note">{taskLabel}</p>}
-    <h2 lang="ru">{block.task}</h2>
+    {figure && <h2>{t.practice}</h2>}
+    {figure}
+    {figure ? <p lang="ru">{block.task}</p> : <h2 lang="ru">{block.task}</h2>}
     <ol lang="ru">{block.steps.map((step,i) => <li key={i}>{step}</li>)}</ol>
     <h3>{t.response}</h3>
     <label htmlFor="study-response" lang="ru">{block.responsePrompt}</label>
@@ -114,6 +123,7 @@ function Block(props: Reader) {
   return <section className="study-review" data-practice-id={practiceId}>
     {taskLabel && <p className="study-note">{taskLabel}</p>}
     <h2>{t.aiFeedback}</h2>
+    {figure}
     <p className="study-box">{t.manual}</p>
     {props.detail && !progress.exampleAnswer && <p className="study-note">{props.detail.first}</p>}
     {draft.practice.trim() && <>
@@ -179,11 +189,22 @@ export default function Study() {
   const suggested = library && !lesson && !resume && library.lessons.some(item => library.records[item.id]?.finishedAt)
     ? library.lessons.find(item => !library.records[item.id]) : undefined;
   const step = progress?.step ?? 0;
+  const linked = !lesson && session.linkedLesson === "GL03.2" && library?.course === "gel"
+    ? library.lessons.find(item=>item.id===session.linkedLesson && !library.records[item.id]) : undefined;
+  const visual = visualLabels(code);
   const next = library && lesson && library.lessons[library.lessons.findIndex(l => l.id === lesson.id)+1];
   const disabled = busy || error === "conflict";
   const locked = moving || error === "conflict" || !!progress?.finishedAt;
   const pending = lesson && progress && !progress.finishedAt && step < lesson.blocks.length
     ? pendingSteps(lesson,progress,t) : null;
+  const pendingList = lesson && pending && pending.length > 0 && <details className="study-pending" key={"pending-"+step}>
+    <summary>{draftLabels[code].left} · {pending.length}</summary>
+    {pending.map(({index,label}) => <button key={index} className="study-fix" disabled={disabled || index === step}
+      aria-current={index === step ? "step" : undefined} onClick={() => session.save(index)}>
+      {t.step} {index + 1} · {label} {index !== step && "→"}
+    </button>)}
+    <button className="study-fix" disabled={disabled} onClick={() => session.save(lesson.blocks.length)}>{t.summary} →</button>
+  </details>;
   const status = busy ? "busy" : dirty ? "dirty" : "saved";
   return <main className="study-page" lang={code}>
     <div className="study-shell">
@@ -217,7 +238,7 @@ export default function Study() {
             {error === "conflict" ? t.reload : t.retry}
           </button>
         </div>}
-        {lesson && progress ? <section className="study-reader" data-lesson={lesson.id} data-step={step}>
+        {lesson && progress ? <section className="study-reader" data-lesson={lesson.id} data-step={step} data-visual={lesson.visual ? "true":undefined}>
           <p className="study-meta">{detail?.prefix ?? lesson.moduleId} · {lesson.id}
             {lesson.estimatedMinutes != null && <> · {lesson.estimatedMinutes} {t.min}</>}</p>
           <h1 tabIndex={-1} lang="ru">{lesson.title}</h1>
@@ -233,17 +254,15 @@ export default function Study() {
             </div>
             <progress aria-label={t.step} value={step+1} max={lesson.blocks.length+1}/>
             {progress.finishedAt && <p className="study-readonly">✓ {t.readOnly}</p>}
-            {step === 0 && <p className="study-objective" lang="ru">{lesson.objective}</p>}
-            {pending && pending.length > 0 && <details className="study-pending" key={"pending-"+step}>
-              <summary>{draftLabels[code].left} · {pending.length}</summary>
-              {pending.map(({index,label}) => <button key={index} className="study-fix" disabled={disabled || index === step}
-                aria-current={index === step ? "step" : undefined} onClick={() => session.save(index)}>
-                {t.step} {index + 1} · {label} {index !== step && "→"}
-              </button>)}
-              <button className="study-fix" disabled={disabled} onClick={() => session.save(lesson.blocks.length)}>{t.summary} →</button>
-            </details>}
+            {lesson.visual && step === 0 && <VideoSlot video={lesson.visual.video}/>}
+            {lesson.visual && step > 0 && <button type="button" className="vs-link vs-begin" disabled={disabled}
+              onClick={()=>session.save(0)}>↶ {visual.start}</button>}
+            {!lesson.visual && step === 0 && <p className="study-objective" lang="ru">{lesson.objective}</p>}
+            {!lesson.visual && pendingList}
             <PracticeReview key={lesson.id} code={code} lesson={lesson} progress={progress} disabled={disabled || !!dirty || !!error}/>
-            <Block key={step} detail={detail} locked={locked} lesson={lesson} progress={progress} t={t} session={session} disabled={disabled}/>
+            <Block key={step} code={code} detail={detail} locked={locked} lesson={lesson} progress={progress} t={t} session={session} disabled={disabled}/>
+            {step === 0 && lesson.visual && <div className="study-objective vs-goal" lang="ru"><strong>Цель урока</strong><br/>{lesson.objective}</div>}
+            {lesson.visual && pendingList}
             <nav className="study-navigation" aria-label={t.step}>
               <button className="study-previous study-button study-light" disabled={disabled || !step} onClick={() => session.save(step-1)}>← {t.previous}</button>
               {step < lesson.blocks.length ?
@@ -260,13 +279,18 @@ export default function Study() {
             <span>{detail?.language ?? t.language}</span>
             <span>{t.trial} · <strong>{library.lessons.filter(l => library.records[l.id]?.finishedAt).length} / {library.lessons.length}</strong></span>
           </div>
+          {linked && <button className="study-resume vs-open" disabled={disabled}
+            data-linked-lesson={linked.id} onClick={()=>session.open(linked.id)}>
+            <span><strong>{visual.label} · {linked.id}</strong><span lang="ru">{linked.title}</span></span>
+            <span>{t.start} →</span>
+          </button>}
           {resume && <button className="study-resume" disabled={disabled} data-resume-lesson={resume.id}
             onClick={() => session.open(resume.id)}>
             <span><strong>{practiceLabels[code].resume} · {resume.id}</strong>
               <span lang="ru">{resume.title}</span></span>
             <span>{t.step} {library.records[resume.id].step + 1} {t.of} {resume.steps + 1} →</span>
           </button>}
-          {suggested && <button className="study-resume" disabled={disabled} data-next-lesson={suggested.id}
+          {suggested && suggested.id !== linked?.id && <button className="study-resume" disabled={disabled} data-next-lesson={suggested.id}
             onClick={() => session.open(suggested.id)}>
             <span><strong>{t.nextLesson} · {suggested.id}</strong>
               <span lang="ru">{suggested.title}</span></span>
@@ -287,6 +311,7 @@ export default function Study() {
               <button data-lesson={item.id} disabled={disabled} onClick={() => session.open(item.id)}>
                 <span className="study-code">{item.id}</span>
                 <span className="study-list-body">
+                  {library.course==="gel" && item.id==="GL03.2" && <span className="vs-badge">{visual.label}</span>}
                   <span className="study-list-title" lang="ru">{item.title}</span>
                   <span className="study-note">
                     {item.estimatedMinutes != null && <>{item.moduleId} · {item.estimatedMinutes} {t.min}</>}

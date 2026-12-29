@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Study from "./study";
 import "./study.css";
+import "./visual.css";
 
 export const metadata: Metadata = {
   title: "My lessons",

@@ -1,0 +1,102 @@
+/* Private lesson. The artwork is measured in the same coordinate system at all sizes. */
+.study-list .vs-badge {
+  display:block; color:var(--wine); font:650 11px/1.4 var(--sans);
+  letter-spacing:.11em; text-transform:uppercase; margin:0 0 5px;
+}
+.study-wrap .study-resume.vs-open {
+  background:#fff7ed; color:#392329; border-color:#ffe6d9;
+}
+.study-resume.vs-open strong { color:#863754; }
+.study-resume.vs-open > span:last-child { color:var(--wine); font-weight:650; }
+.study-reader[data-visual] .study-card { padding-block:clamp(18px,3vw,30px); }
+.study-reader[data-visual] progress { margin:14px 0 18px; }
+.study-reader[data-visual] h2 { margin-bottom:14px; }
+.study-reader[data-visual] .study-pending { margin:20px 0 0; }
+.study-reader .vs-video {
+  background:linear-gradient(115deg,#f5e6dd,#fbf4ef);
+  color:#593a39; border-radius:16px; display:flex; align-items:flex-start;
+  gap:14px; margin:2px 0 22px; padding:16px 20px; font-size:15px; line-height:1.48;
+}
+.vs-video > svg { color:var(--wine); flex:none; }
+.vs-video strong { display:block; color:#672c47; font-weight:650; }
+.study-card .vs-video p { margin:3px 0 0; font-size:14px; }
+.study-card .vs-goal { margin:15px 0 0; border-left:2px solid #cfa688; padding-left:16px; font-size:15px; }
+.study-card .vs-study { margin:0 0 16px; line-height:1.46; }
+.vs-label {
+  display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between;
+  gap:4px 10px; color:#71605a; font-size:13px; margin-bottom:12px;
+}
+.vs-label span:first-child {
+  font-size:11px; letter-spacing:.1em; font-weight:700; color:var(--wine); text-transform:uppercase;
+}
+.vs-figure {
+  margin:0; min-width:0; overflow:hidden; position:relative;
+  background:radial-gradient(ellipse at 60% 40%, #fffaf1 0%,transparent 73%),
+    linear-gradient(136deg,#e4ccc3 0%,#f5e5d7 44%,#e4c5b8);
+  border-radius:18px; border:1px solid #e1cdc0;
+}
+.vs-figure figcaption, .vs-view-bar {
+  display:flex; align-items:center; justify-content:space-between; gap:6px; min-height:44px;
+  padding:5px 7px 0 17px; color:#573a37; font-size:14px; font-weight:600;
+}
+.vs-plate { margin:0 auto 10px; max-width:510px; }
+.vs-plate[data-pick=true] { cursor:crosshair; }
+.vs-art { display:block; width:100%; aspect-ratio:2/1; height:auto; }
+.vs-zoom {
+  flex:none; display:grid; place-items:center; width:44px; height:44px;
+  border-radius:50%; background:#fffcf4ca; color:#6e344b;
+}
+.vs-link {
+  display:inline-flex; align-items:center; min-height:44px; font-weight:620; color:var(--wine);
+  font-size:14px; line-height:1.35; background:none; padding:5px 0; text-underline-offset:4px;
+}
+.vs-link.vs-begin { margin:-10px 0 6px; }
+.vs-prompt { margin:0 0 12px; font-size:1em; font-weight:580; }
+.vs-choices { display:flex; gap:6px; margin:12px 0; }
+.vs-choices > button {
+  flex:1; min-width:0; min-height:46px; padding:8px 5px; background:#fff;
+  color:#64354a; border:1px solid #cdaeb4; border-radius:14px;
+  font:580 15px/1.34 var(--sans); overflow-wrap:normal;
+}
+.vs-choices button[aria-pressed=true] { background:var(--wine); color:white; border-color:var(--wine); }
+.vs-choices button:disabled { opacity:1; }
+.study-card .vs-response {
+  font-size:15px; margin:12px 0 0; color:#584741; line-height:1.52;
+}
+.vs-response:is([data-result=hit],[data-result=retry],[data-result=reveal]) {
+  color:#703455; background:#f7ebea; border-radius:13px; padding:12px 16px;
+}
+.vs-response[data-result=hit] { background:#e4f0e7; color:#235a42; }
+.vs-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.vs-view {
+  margin:auto; padding:0; background:#f8ede3; border:none; width:min(96vw,1160px);
+  max-width:96vw; max-height:94dvh; border-radius:16px; overflow:auto; color:#493434;
+}
+.vs-view::backdrop { background:#200f18cf; }
+.vs-view-bar { padding:6px 20px; background:#fffbf7; position:sticky; top:0; z-index:1; }
+.vs-pan { overflow:auto; overscroll-behavior:contain; }
+.vs-pan .vs-art { width:100%; min-width:650px; }
+@media (hover:hover) {
+  .vs-zoom:hover { background:white; }
+  .vs-link:hover { text-decoration:underline; }
+  .vs-choices button[aria-pressed=false]:enabled:hover { background:#fbefed; }
+}
+@media (max-width:740px) {
+  .vs-pair { grid-template-columns:1fr; gap:10px; }
+  .vs-choices > button { font-size:14px; padding:7px 3px; }
+  .vs-figure figcaption { font-size:13px; }
+  .vs-pair .vs-plate { max-width:350px; }
+  .study-reader .vs-video { padding:12px 13px; gap:10px; margin-bottom:18px; }
+  .vs-video svg { width:22px; }
+  .study-reader[data-visual] h1 { margin-bottom:18px; }
+  .vs-plate { margin-bottom:4px; }
+  .vs-choices { gap:5px; }
+}
+@media (max-width:375px) {
+  .vs-find .vs-choices { flex-direction:column; }
+  .vs-find .vs-choices button { min-height:44px; }
+}
+.vs-pan-help { display:none; }
+@media (max-width:678px) {
+  .vs-pan-help { display:block; text-align:center; font-size:13px; padding:12px; }
+}

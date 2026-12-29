@@ -1,5 +1,6 @@
 import modeling from "../app/courses/modeling-outline.json" with { type: "json" };
 import strengthening from "../app/courses/strengthening-outline.json" with { type: "json" };
+import { productionVisual, studyVisual } from "./study-visual.mjs";
 import { privateStore, ownerEmail } from "./private-store.mjs";
 import { productionPacket, provisionRoster } from "./study-access.mjs";
 
@@ -23,6 +24,10 @@ if (process.env.VERCEL_ENV === "production" && process.env.NAILCOACH_STUDY_GEL) 
 
 // A failed check keeps the previous deployment serving the school.
 if (process.env.VERCEL_ENV === "production") {
+  const pilot = productionPacket?.gel?.lessons.find(l => l.id === "GL03.2");
+  if (!ready || !studyVisual("gel", pilot, productionVisual))
+    throw new Error("NCAI study: private diagram package or lesson structure is invalid");
+  console.log("NCAI study: private diagram package verified for 1 lesson");
   for (const [course,outline] of Object.entries({modeling,strengthening})) {
     const book = ready && await productionPacket?.[course]?.(privateStore);
     if (!ready || !book || outline.length !== book.modules.length ||

@@ -1,3 +1,4 @@
+import { productionVisual, studyVisual } from "./study-visual.mjs";
 import { books } from "./study-books.mjs";
 import { BlobPreconditionFailedError } from "@vercel/blob";
 import { current, reply, requestBody, studentFile } from "./account-session.mjs";
@@ -16,13 +17,14 @@ const summary = ({id,title,moduleId,objective,estimatedMinutes,blocks}) =>
 
 // Never ship the answer key to the browser. Explanations become available
 // for individual attempted questions only, derived from the current packet.
-function reader(lesson, written) {
+function reader(lesson, written, course, kit) {
   const blocks = lesson.blocks.map(block => block.type === "question"
     ? {id:block.id,type:block.type,question:block.question,required:block.required,
       answerFormat:block.answerFormat,options:block.options}
     : written && block.type === "practice" ? {...block,exampleAnswer:undefined} : block);
   const reinforcement = written ? {...lesson.reinforcement,keyPoints:[]} : lesson.reinforcement;
-  return {...summary(lesson),blocks,reinforcement};
+  const visual = studyVisual(course,lesson,kit);
+  return {...summary(lesson),blocks,reinforcement,...(visual && {visual})};
 }
 
 const tasks = lesson => lesson.blocks.filter(b => b.type === "practice");
@@ -177,7 +179,7 @@ const allowed = {
   open:[], save:["revision","step","practiceId","practice","checks","reviewed"],
   answer:["revision","block","option"], finish:["revision"],
 };
-export function createStudyHandler(origin, store, owner, packet) {
+export function createStudyHandler(origin, store, owner, packet, kit = productionVisual) {
   async function handle(req,body,repeat) {
     const found = await current(req,store);
     if (!found) return expired();
@@ -208,7 +210,7 @@ export function createStudyHandler(origin, store, owner, packet) {
         const saved = value[bucket]?.[lesson.id];
         if (!saved) continue;
         records[lesson.id] = publicRecord(lesson,saved,written);
-        if (lesson.id === resume[0] && validStep(lesson,saved.step)) savedLesson = reader(lesson,written);
+        if (lesson.id === resume[0] && validStep(lesson,saved.step)) savedLesson = reader(lesson,written,course,kit);
       }
       return reply({number,lessons:lessons.map(summary),records,resume:savedLesson,
         ...(written ? {course,modules:selected.modules} : packet.gel && {gelAvailable:true}),
@@ -243,7 +245,7 @@ export function createStudyHandler(origin, store, owner, packet) {
       // Reread and recheck the session and lesson revision once.
       return repeat ? handle(req,body,false) : changed();
     }
-    return reply({number,record:publicRecord(lesson,record,written),...(action === "open" && {lesson:reader(lesson,written)})});
+    return reply({number,record:publicRecord(lesson,record,written),...(action === "open" && {lesson:reader(lesson,written,course,kit)})});
   }
   return async req => {
     try {
