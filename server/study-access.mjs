@@ -150,7 +150,22 @@ export async function provisionRoster(store, ownerEmail, packet) {
   return pinned?.owner === expected.owner && pinned.partner === expected.partner ? pinned : null;
 }
 
+// Enrollment is still determined only by the pinned private roster.
+// A restriction may suspend an existing seat, but never confer one.
+export function restrictionState(student) {
+  const rule = student?.studyRestriction;
+  if (rule === undefined) return "open";
+  if (typeof rule?.paused !== "boolean" || typeof rule.revision !== "string" || !rule.revision.trim())
+    return "unknown";
+  return rule.paused ? "paused" : "open";
+}
+
 export async function studyAccess(store, ownerEmail, packet, id, student) {
+  if (restrictionState(student) !== "open") return false;
+  return studyMember(store, ownerEmail, packet, id, student);
+}
+
+export async function studyMember(store, ownerEmail, packet, id, student) {
   if (!packet || !store || !ownerEmail || !isId(id) || student?.verified !== true || !(student.password || student.key)) return false;
   const number = id.slice(0,8);
   const roster = (await store.read(rosterPath))?.value;

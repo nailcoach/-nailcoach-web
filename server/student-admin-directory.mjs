@@ -3,6 +3,7 @@ import { identityFields, readEmail } from "./student-contact.mjs";
 import { studyFields } from "./student-study.mjs";
 import { progressFields } from "./student-progress.mjs";
 import { visitStats } from "./student-visits.mjs";
+import { studyMember, restrictionState } from "./study-access.mjs";
 import { isOwner } from "./account-session.mjs";
 import lessons from "../app/courses/lessons.json" with { type: "json" };
 import { savedBookmarks } from "./bookmark-catalog.mjs";
@@ -33,12 +34,31 @@ const lessonIds = values => Array.isArray(values) ? [...new Set(values.filter(id
 // Bind the edit to the full record, its credential and the last instructor revision.
 // Normal student activity does not invalidate the instructor's open form.
 function editRef(student, id, secret) {
-  const version = JSON.stringify(["learning-edit-v1", id, student.password?.salt ?? student.key,
-    student.learning?.revision ?? null]);
+  const version = JSON.stringify(["student-edit-v2", id, student.password?.salt ?? student.key,
+    student.registeredAt ?? null, student.learning?.revision ?? null, student.studyRestriction?.revision ?? null]);
   return id.slice(0, 8) + "." + createHmac("sha256", secret).update(version).digest("base64url");
 }
 
-async function rowFor(student, id, secret, owner) {
+// Reuse roster reads within this directory request only. Writes always check
+// the current registration and membership against the underlying store.
+function rosterReader(store) {
+  const reads = new Map();
+  return {
+    read(path) {
+      if (!reads.has(path)) reads.set(path, store.read(path));
+      return reads.get(path);
+    },
+  };
+}
+
+async function accessFor(student, id, secret, owner, store, packet) {
+  if (isOwner(id, student, owner, secret)) return "owner";
+  if (!packet || !owner || !store) return "unknown";
+  if (!await studyMember(store, owner, packet, id, student)) return "closed";
+  return restrictionState(student);
+}
+
+async function rowFor(student, id, secret, owner, store, packet) {
   if (!student?.password && !student?.key) return null;
   const email = (await readEmail(student, id, secret)) ??
     (isOwner(id, student, owner, secret) ? owner : null);
@@ -51,6 +71,7 @@ async function rowFor(student, id, secret, owner) {
   // This allowlist excludes full identifiers, session hashes and challenge data.
   return {
     number: id.slice(0, 8), ref: editRef(student, id, secret),
+    access: await accessFor(student, id, secret, owner, store, packet).catch(() => "unknown"),
     ...(student.password || email ? identityFields(student) : {}),
     ...(email && { email }),
     method: student.password ? "password" : "passkey",
@@ -69,28 +90,56 @@ async function rowFor(student, id, secret, owner) {
   };
 }
 
+function shortRef(ref) {
+  return typeof ref === "string" && /^([A-Za-z0-9_-]{8})\.[A-Za-z0-9_-]{43}$/.exec(ref)?.[1];
+}
+
+async function findForEdit(store, secret, ref) {
+  const short = shortRef(ref);
+  if (!short) return null;
+  const page = await store.list({ prefix: prefix + short, limit: 2 });
+  if (page.hasMore || page.blobs.length !== 1) return null;
+  const id = /^students\/v1\/([A-Za-z0-9_-]{43})\.json$/.exec(page.blobs[0]?.pathname)?.[1];
+  if (!id?.startsWith(short)) return null;
+  const entry = await store.read(pathFor(id), { forUpdate: true });
+  const student = entry?.value;
+  if (!entry?.etag || (!student?.password && !student?.key) ||
+      ref !== editRef(student, id, secret)) return null;
+  return { id, student, etag: entry.etag };
+}
+
 // Only update the teacher's fields. Never create students, or overwrite concurrent changes.
-export async function saveLearning(store, secret, body, stillAuthorized, owner) {
+export async function saveLearning(store, secret, body, stillAuthorized, owner, packet) {
   const { level, current, completed, ref } = body;
-  const short = typeof ref === "string" && /^([A-Za-z0-9_-]{8})\.[A-Za-z0-9_-]{43}$/.exec(ref)?.[1];
-  if (!short || !levels.has(level) || (current !== null && !allowed.has(current)) ||
+  if (!shortRef(ref) || !levels.has(level) || (current !== null && !allowed.has(current)) ||
       !Array.isArray(completed) || completed.length > allowed.size ||
       completed.length !== lessonIds(completed).length || completed.includes(current)) {
     return { error: "invalid" };
   }
-  const changed = { error: "changed" };
-  const page = await store.list({ prefix: prefix + short, limit: 2 });
-  if (page.hasMore || page.blobs.length !== 1) return changed;
-  const id = /^students\/v1\/([A-Za-z0-9_-]{43})\.json$/.exec(page.blobs[0]?.pathname)?.[1];
-  if (!id?.startsWith(short)) return changed;
-  const entry = await store.read(pathFor(id), { forUpdate: true });
-  const student = entry?.value;
-  if (!entry?.etag || (!student?.password && !student?.key) ||
-      ref !== editRef(student, id, secret)) return changed;
+  const target = await findForEdit(store, secret, ref);
+  if (!target) return { error: "changed" };
+  const { id, student, etag } = target;
   if (!await stillAuthorized()) return { error: "expired" };
-  student.learning = { level, current, completed, updatedAt: Date.now(), revision: randomUUID() };
-  await store.write(pathFor(id), student, entry.etag);
-  return { row: await rowFor(student, id, secret, owner) };
+  const learning = { level, current, completed, updatedAt: Date.now(), revision: randomUUID() };
+  const updated = { ...student, learning };
+  await store.write(pathFor(id), updated, etag);
+  return { row: await rowFor(updated, id, secret, owner, store, packet) };
+}
+
+export async function setStudyAccess(store, secret, body, stillAuthorized, owner, packet) {
+  if (body?.action !== "setStudyAccess" || Object.keys(body).length !== 3 ||
+      !shortRef(body.ref) || typeof body.paused !== "boolean") return { error: "invalid" };
+  const target = await findForEdit(store, secret, body.ref);
+  if (!target) return { error: "changed" };
+  const { id, student, etag } = target;
+  const reader = rosterReader(store);
+  const state = await accessFor(student, id, secret, owner, reader, packet);
+  if (state !== (body.paused ? "open" : "paused")) return { error: "changed" };
+  if (!await stillAuthorized()) return { error: "expired" };
+  const studyRestriction = { paused: body.paused, updatedAt: Date.now(), revision: randomUUID() };
+  const updated = { ...student, studyRestriction };
+  await store.write(pathFor(id), updated, etag);
+  return { row: await rowFor(updated, id, secret, owner, reader, packet) };
 }
 
 // Enumerate metadata only. Store cursors never cross the API boundary.
@@ -116,8 +165,9 @@ async function listIds(store) {
 }
 
 // Call only after verifying both the current session and the owner's extra code.
-export async function directory(store, lookupKey, body, owner) {
-  const readRow = async id => rowFor((await store.read(pathFor(id)))?.value, id, lookupKey, owner);
+export async function directory(store, lookupKey, body, owner, packet) {
+  const reader = rosterReader(store);
+  const readRow = async id => rowFor((await store.read(pathFor(id)))?.value, id, lookupKey, owner, reader, packet);
   if (body?.action === "lookup") {
     const email = normalizeEmail(body.email);
     if (!email) return { error: "invalidEmail" };

@@ -19,7 +19,7 @@ type Shared = { lang: SiteLanguageCode; t: Labels; lock: () => void };
 const errors = ["denied", "expired", "invalidEmail", "invalidCode", "unavailable", "busy", "retryLater", "changed", "mailUnavailable"] as const;
 type Failure = (typeof errors)[number];
 
-async function request<T>(signal: AbortSignal, body?: Record<string, string | number | string[] | null>): Promise<T> {
+async function request<T>(signal: AbortSignal, body?: Record<string, string | number | string[] | boolean | null>): Promise<T> {
   const response = await accountFetch("/api/admin", {
     signal,
     cache: "no-store",
@@ -192,17 +192,19 @@ function Directory({ lang, t, lock, logout }: Shared & { logout: () => void }) {
     setError(null);
     if (!list) run("list");
   };
-  async function saveLearning(progress: Progress): Promise<keyof Labels | null> {
+  async function saveStudent(change: Progress | boolean): Promise<keyof Labels | null> {
     if (!selected) return "unavailable";
     const controller = new AbortController();
     current.current = controller;
     const { signal } = controller;
     try {
-      const { level, completed, current: lesson } = progress;
-      const { row } = await request<{ row: Row }>(signal, {
-        action: "saveLearning", ref: selected.ref, level, completed, current: lesson,
+      const { row } = await request<{ row: Row }>(signal, typeof change === "boolean" ? {
+        action: "setStudyAccess", ref: selected.ref, paused: change,
+      } : {
+        action: "saveLearning", ref: selected.ref, level: change.level, completed: change.completed, current: change.current,
       });
-      if (signal.aborted || !row?.ref || !row.learning) return "unavailable";
+      if (signal.aborted || !row?.ref || !row.learning || row.number !== selected.number) return "unavailable";
+      if (typeof change === "boolean" && row.access !== (change ? "paused" : "open")) return "changed";
       const update = (entry: Row) => entry.ref === selected.ref ? row : entry;
       setList(page => page && ({ ...page, rows: page.rows.map(update) }));
       setResult(previous => previous && update(previous));
@@ -291,7 +293,7 @@ function Directory({ lang, t, lock, logout }: Shared & { logout: () => void }) {
       {section === "students" && <p className="admin-note">{t.note}</p>}
       </>}
     </section>
-    {selected && <StudentCard row={selected} t={t} lang={lang} close={closeCard} save={saveLearning}
+    {selected && <StudentCard row={selected} t={t} lang={lang} close={closeCard} save={saveStudent}
       refresh={() => { closeCard(); run("list"); }}/>}
   </div>;
 }

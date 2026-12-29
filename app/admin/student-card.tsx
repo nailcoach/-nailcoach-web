@@ -1,3 +1,4 @@
+import { accessCopy } from "./access-copy";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { SiteLanguageCode } from "../site-language";
 import { bookmarkTopics, program } from "../courses/program";
@@ -14,6 +15,7 @@ export type Progress = {
 };
 export type Row = {
   ref: string;
+  access?: "owner" | "open" | "paused" | "closed" | "unknown";
   number: string;
   firstName?: string;
   lastName?: string;
@@ -40,7 +42,7 @@ type CardProps = Locale & {
   row: Row;
   close: () => void;
   refresh: () => void;
-  save: (progress: Progress) => Promise<keyof Labels | null>;
+  save: (change: Progress | boolean) => Promise<keyof Labels | null>;
 };
 
 const lessons = program.flatMap(unit => unit.lessons);
@@ -248,7 +250,7 @@ function VisitStats({ visits, lang, t }: Locale & { visits: Row["visits"] }) {
   </section>;
 }
 
-function StudentOverview({ row, lang, t, edit }: Locale & { row: Row; edit: () => void }) {
+function StudentOverview({ row, lang, t, edit, disabled }: Locale & { row: Row; edit: () => void; disabled: boolean }) {
   const date = dateFormatter(lang);
   const { learning, progress } = row;
   const labels = progressCopy[lang];
@@ -292,7 +294,7 @@ function StudentOverview({ row, lang, t, edit }: Locale & { row: Row; edit: () =
         <summary>{t.completed} · {learning.completed.length}</summary>
         <LessonList ids={learning.completed} lang={lang}/>
       </details>}
-      <button type="button" onClick={edit} className="admin-button admin-edit">{t.edit}</button>
+      <button type="button" onClick={edit} disabled={disabled} className="admin-button admin-edit">{t.edit}</button>
       <p className="admin-help">{t.manual}</p>
       <p className="admin-help">{t.separate}</p>
     </section>
@@ -394,6 +396,11 @@ export function StudentCard({ row, lang, t, close, refresh, save }: CardProps) {
   const editing = !!draft;
   const stale = error === "changed";
   const original = row.learning;
+  const access = row.access ?? "unknown";
+  const a = accessCopy[lang];
+  const [accessSaved, setAccessSaved] = useState(false);
+  const canChange = access === "open" || access === "paused";
+  const checkAccess = access === "unknown" || (!!error && !editing);
   const dirty = draft && (draft.level !== original.level || draft.current !== original.current ||
     draft.completed.length !== original.completed.length || draft.completed.some(id => !original.completed.includes(id)));
 
@@ -417,6 +424,24 @@ export function StudentCard({ row, lang, t, close, refresh, save }: CardProps) {
     }
     dialog.current?.close();
     close();
+  }
+
+  async function changeAccess() {
+    if (editing || saving || !canChange || checkAccess) return;
+    const pause = access === "open";
+    const prompt = [
+      pause ? a.pauseQuestion : a.resumeQuestion,
+      [name || row.email, row.number].filter(Boolean).join(" · "),
+      pause ? a.pauseNote : a.resumeNote,
+    ].join("\n\n");
+    if (!window.confirm(prompt)) return;
+    setSaving(true);
+    setSaved(false);
+    setAccessSaved(false);
+    const problem = await save(pause);
+    setError(problem);
+    setAccessSaved(!problem);
+    setSaving(false);
   }
 
   async function submit(event: FormEvent) {
@@ -457,9 +482,25 @@ export function StudentCard({ row, lang, t, close, refresh, save }: CardProps) {
     </div>
     <div className="admin-card-body" ref={body}>
       {saved && <p role="status" className="admin-saved">{t.savedOk}</p>}
+      {!editing && <section className="admin-study-access" aria-labelledby="admin-access-title">
+        <div>
+          <h3 id="admin-access-title">{a.title}</h3>
+          <span className={"admin-badge" + (checkAccess || access === "paused" ? " admin-unverified" : access === "open" ? " admin-verified" : "")}>
+            {a[checkAccess ? "unknown" : access]}
+          </span>
+        </div>
+        {checkAccess ? <button className="admin-button" type="button" onClick={refresh}>{t.refresh}</button> :
+          canChange && <button className={"admin-button" + (access === "open" ? " admin-pause" : "")}
+            type="button" onClick={changeAccess} disabled={saving}>
+            {saving ? t.waiting : access === "open" ? a.pause : a.resume}
+          </button>}
+        {checkAccess && <p role="alert">{error && error !== "changed" ? t[error] + " " : ""}{a.check}</p>}
+        <p role="status">{accessSaved && !checkAccess && (access === "paused" ? a.pausedOk : a.openOk)}</p>
+      </section>}
       {draft ? <form id="admin-learning" onSubmit={submit}>
         <ProgressEditor draft={draft} setDraft={setDraft} lang={lang} t={t} disabled={saving || stale}/>
-      </form> : <StudentOverview row={row} lang={lang} t={t} edit={() => { setDraft(original); setSaved(false); }}/>}
+      </form> : <StudentOverview row={row} lang={lang} t={t} disabled={saving || !!error}
+        edit={() => { setDraft(original); setSaved(false); setAccessSaved(false); }}/>}
     </div>
     {draft && <div className="admin-card-foot">
       {error && <p role="alert">{stale ? t.stale : t[error]}</p>}

@@ -662,3 +662,31 @@
   .admin-sections { display: grid; grid-template-columns: 1fr 1fr; }
   .admin-sections button:last-child { grid-column: 1 / -1; }
 }
+
+.admin-study-access {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: var(--pad);
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+}
+.admin-study-access > div { min-width: 0; }
+.admin-study-access .admin-badge { margin-top: 6px; }
+.admin-study-access .admin-button { max-width: 100%; overflow-wrap: anywhere; }
+.admin-study-access .admin-pause {
+  background: transparent;
+  color: var(--wine);
+  border-color: #ae788c;
+}
+.admin-study-access .admin-pause:hover:not(:disabled) { background: var(--tint); }
+.admin-study-access p { flex-basis: 100%; }
+.admin-study-access p[role="alert"] { color: #9b232f; }
+.admin-study-access p[role="status"] { color: #205a43; }
+.admin-study-access p[role="status"]:empty { display: none; }
+@media (max-width: 540px) {
+  .admin-study-access .admin-button { width: 100%; }
+}

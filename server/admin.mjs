@@ -6,7 +6,7 @@ import {
 } from "./account-session.mjs";
 import { normalizeEmail } from "./student-password.mjs";
 import { mentorReviews } from "./mentor-reviews.mjs";
-import { directory, saveLearning } from "./student-admin-directory.mjs";
+import { directory, saveLearning, setStudyAccess } from "./student-admin-directory.mjs";
 
 const reviewActions = new Set(["reviews", "saveReview", "approveReview", "dismissReview", "reopenReview"]);
 const grantTTL = 15 * 60_000;
@@ -26,7 +26,7 @@ function grantExpiry(req, entry) {
 
 // Grant only the configured, verified password account access, with a separate
 // short-lived proof tied to the current browser session. No role is accepted from the client.
-export function createAdminHandler(origin, store, sendMail, ownerEmail) {
+export function createAdminHandler(origin, store, sendMail, ownerEmail, packet = null) {
   const owner = normalizeEmail(ownerEmail);
   let lookupKey;
   let codeKey;
@@ -55,7 +55,7 @@ export function createAdminHandler(origin, store, sendMail, ownerEmail) {
     }
     const body = await requestBody(req).catch(() => null);
     const reviewing = reviewActions.has(body?.action);
-    const directoryAction = reviewing || ["list", "lookup", "saveLearning"].includes(body?.action);
+    const directoryAction = reviewing || ["list", "lookup", "saveLearning", "setStudyAccess"].includes(body?.action);
     if (!directoryAction && !["send", "verify", "logout"].includes(body?.action)) return error("invalid", 400);
     const found = await authorized(req, !directoryAction);
     if (!found) return locked(req);
@@ -72,8 +72,9 @@ export function createAdminHandler(origin, store, sendMail, ownerEmail) {
       const stillAuthorized = async () => Boolean(grantExpiry(req, await authorized(req, false)));
       let result;
       if (reviewing) result = await mentorReviews(store, body, stillAuthorized);
-      else if (body.action === "saveLearning") result = await saveLearning(store, lookupKey, body, stillAuthorized, owner);
-      else result = await directory(store, lookupKey, body, owner);
+      else if (body.action === "setStudyAccess") result = await setStudyAccess(store, lookupKey, body, stillAuthorized, owner, packet);
+      else if (body.action === "saveLearning") result = await saveLearning(store, lookupKey, body, stillAuthorized, owner, packet);
+      else result = await directory(store, lookupKey, body, owner, packet);
       // Discard in-flight data if the session was closed meanwhile.
       if (result.error === "expired" || !await stillAuthorized()) return error("expired", 401);
       if (result.error) return error(result.error, result.error === "changed" ? 409 : 400);
