@@ -35,6 +35,36 @@ type View = {
 const initial: View = { comparison: undefined, state: "loading", library: null, lesson: null, busy: false, moving: false, dirty: null, error: null };
 const url = (process.env.NEXT_PUBLIC_BASE_PATH ?? "") + "/api/study";
 
+// A response can be lost after the server commits. Only reconcile the exact
+// next revision of that operation. Keep edits made during an autosave local.
+type Unconfirmed = {
+  before: Progress; id: string; step: number; close: boolean;
+  action: "save" | "answer" | "finish"; block?: string; option?: string;
+};
+
+function matchesWrite(write: Unconfirmed, current: Progress) {
+  const { before, action, block, option, step } = write;
+  if (current.revision !== before.revision + 1 || current.step !== step) return false;
+  if (action === "finish") {
+    if (!current.finishedAt) return false;
+  } else if (current.finishedAt !== before.finishedAt) return false;
+  if (Object.keys(current.practices).length !== Object.keys(before.practices).length) return false;
+  for (const [key, draft] of Object.entries(before.practices)) {
+    const saved = current.practices[key];
+    if (!saved || saved.practice !== draft.practice || saved.reviewed !== draft.reviewed ||
+        saved.checks.length !== draft.checks.length || !draft.checks.every(i => saved.checks.includes(i))) return false;
+  }
+  const answers = { ...before.answers };
+  if (action === "answer") {
+    if (!block || !option || current.answers[block]?.option !== option ||
+        current.answers[block].attempts !== (before.answers[block]?.attempts ?? 0) + 1) return false;
+    answers[block] = current.answers[block];
+  }
+  return Object.keys(answers).length === Object.keys(current.answers).length &&
+    Object.entries(answers).every(([key, a]) => current.answers[key]?.option === a.option &&
+      current.answers[key].attempts === a.attempts && current.answers[key].correct === a.correct);
+}
+
 function practiceAt(block: Lesson["blocks"][number] | undefined) {
   if (block?.type === "practice") return block.id;
   if (block?.type === "aiFeedback") return block.practiceBlockId;
@@ -84,6 +114,7 @@ export class StudySession {
   private timer = 0;
   private inFlight: Promise<void> | null = null;
   private retryAction: (() => void) | null = null;
+  private unconfirmed: Unconfirmed | null = null;
   get = () => this.view;
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -98,6 +129,7 @@ export class StudySession {
     window.clearTimeout(this.timer);
     this.inFlight = null;
     this.retryAction = null;
+    this.unconfirmed = null;
     this.update({ ...initial, state });
   }
   private async validate(force = false, conflict = false) {
@@ -126,11 +158,17 @@ export class StudySession {
       }
       const previous = lesson && library?.records[lesson.id];
       const current = lesson && index.records[lesson.id];
-      const keep = !force && lesson ? dirty : null;
       const usable = lesson && current && validStep(current.step,lesson.blocks.length) &&
         index.lessons.some(item => item.id === lesson.id && item.steps === lesson.blocks.length);
+      const write = this.unconfirmed;
+      const synced = !force && usable && write && write.id === lesson?.id && write.before === previous &&
+        current && matchesWrite(write,current);
+      const leave = synced && write?.close;
+      this.unconfirmed = null;
+      this.retryAction = null;
+      const keep = !force && !synced && lesson ? dirty : null;
       const stale = keep && (!usable || previous?.revision !== current?.revision);
-      const error = stale || conflict ? "conflict" : null;
+      const error = stale || (conflict && !synced) ? "conflict" : null;
       // A 409 alone never authorizes displaying a different account's data.
       // Compare this task only, after matching the account and course above.
       const comparison = error === "conflict" && keep && previous && current &&
@@ -140,9 +178,9 @@ export class StudySession {
             Number.isSafeInteger(current.revision) && current.revision >= previous.revision }
         : undefined;
       this.update({ state: "ready", library: keep ? library : index, error, comparison,
-        lesson: lesson && (keep || usable) ? lesson : selected, dirty: keep, busy: false, moving: false });
+        lesson: !leave && lesson && (keep || usable) ? lesson : selected, dirty: keep, busy: false, moving: false });
       if (keep && !error) this.schedule();
-      if ((comparison || selected) && !document.hidden) this.moveTop();
+      if ((comparison || selected || leave) && !document.hidden) this.moveTop();
     } catch (error) {
       if (version !== this.generation) return;
       if (error === 401 || error === 403) this.reset("denied");
@@ -197,13 +235,23 @@ export class StudySession {
     const hide = () => {
       // Mask synchronously before the browser can take a back/forward snapshot.
       document.querySelector(".study-private")?.setAttribute("hidden", "");
-      if (this.view.dirty && !this.inFlight) this.save();
+      if (this.view.dirty && !this.inFlight) {
+        // Do not replace a pending "Next" or "Back to lessons" with a
+        // bookmark for the departing step when the browser is hidden.
+        const pending = this.unconfirmed;
+        if (pending && this.retryAction && pending.before === this.view.library?.records[pending.id])
+          this.retryAction();
+        else this.save();
+      }
       window.clearTimeout(this.timer);
       this.update({ state: "loading" });
       if (!this.inFlight) ++this.generation;
     };
     const resume = async () => {
+      const version = this.generation;
       if (this.inFlight) await this.inFlight;
+      // A pending save may already have revalidated or denied this account.
+      if (version !== this.generation && this.view.state !== "loading") return;
       if (active && !document.hidden) await this.validate();
     };
     const visibility = () => { if (document.hidden) hide(); else void resume(); };
@@ -268,6 +316,14 @@ export class StudySession {
       ...(action === "save" && { step, ...changes }),
       ...(action === "answer" && { block: fields.block, option: fields.option }),
     };
+    const pending: Unconfirmed | null = action === "open" || !lesson ? null : {
+      action, id, before: prev, step: action === "finish" ? lesson.blocks.length : step,
+      block: fields.block, option: fields.option, close,
+    };
+    const prior = this.unconfirmed;
+    if (!pending || !prior || pending.before !== prior.before || pending.id !== prior.id ||
+        pending.action !== prior.action || pending.step !== prior.step || pending.block !== prior.block ||
+        pending.option !== prior.option || pending.close !== prior.close) this.unconfirmed = null;
     window.clearTimeout(this.timer);
     this.retryAction = () => this.run(action, fields, close);
     this.update({ busy:true, moving:close || fields.step != null, error:null });
@@ -277,6 +333,8 @@ export class StudySession {
       if (!result.record?.practices || (action === "open" && result.lesson?.id !== id)) throw 503;
       const target = action === "open" ? result.lesson : lesson;
       if (!target || !validStep(result.record.step,target.blocks.length)) throw 503;
+      this.unconfirmed = null;
+      this.retryAction = null;
       const latest = this.view.library?.records[id];
       // Typing can continue during autosave. Keep only a newer edit to this
       // task, taking all other drafts and the latest revision from the server.
@@ -295,7 +353,10 @@ export class StudySession {
         // reveal the unsaved draft again after rechecking its owner.
         this.inFlight = null;
         await this.validate(false, true);
-      } else this.update({ error:"failure" });
+      } else {
+        this.unconfirmed = pending;
+        this.update({ error:"failure" });
+      }
     }).finally(() => {
       if (version !== this.generation) return;
       this.inFlight = null;

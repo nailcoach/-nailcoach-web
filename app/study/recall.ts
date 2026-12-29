@@ -38,3 +38,22 @@ export function resumeLesson<T extends {id: string; steps: number}>(lessons: T[]
   }
   return best;
 }
+
+// An unanswered question is not a mistake. Corrected answers already have
+// their own optional practice round. Keep curriculum order for ties.
+export function retryLesson<T extends {id: string; steps: number}>(lessons: T[], records: RecordMap) {
+  let best: { lesson: T; attempts: number } | undefined;
+  for (const lesson of lessons) {
+    const p = records[lesson.id];
+    // Withhold new recommendations for the pending lamp compatibility review.
+    if (lesson.id === "GL05.1" || !p || p.finishedAt !== null || !Number.isSafeInteger(p.updatedAt) ||
+        p.updatedAt <= 0 || !validStep(p.step,lesson.steps)) continue;
+    for (const answer of Object.values(p.answers ?? {})) {
+      if (answer?.correct === false && typeof answer.option === "string" && answer.option.trim() &&
+          Number.isSafeInteger(answer.attempts) && answer.attempts > (best?.attempts ?? 0)) {
+        best = { lesson, attempts: answer.attempts };
+      }
+    }
+  }
+  return best;
+}

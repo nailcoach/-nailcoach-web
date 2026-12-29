@@ -431,6 +431,27 @@
   margin-top: 10px;
 }
 
+.account-card .account-resume {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-top: 20px;
+  padding: 16px 18px;
+  border: 1px solid #dcbdb6;
+  background: #fbefea;
+  border-radius: 18px;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.account-resume > span:first-child { min-width: 0; }
+.account-resume strong { display: block; margin-bottom: 4px; }
+.account-resume span span { color: #39282a; font-size: 16px; }
+.account-resume small { display: block; margin-top: 5px; color: #6a504b; font-size: 13px; }
+.account-resume [aria-hidden] { flex: none; font-size: 22px; }
+.account-card .account-resume:hover { text-decoration: none; background: #f7e4dc; }
+.account-resume:hover strong { text-decoration: underline; text-underline-offset: 3px; }
+
 .account-study {
   margin-block: 20px 24px;
   padding: clamp(18px, 2.2vw, 28px);

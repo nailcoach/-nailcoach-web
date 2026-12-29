@@ -9,7 +9,7 @@ import { bookLabels, books, bookUrl } from "../login/study-copy";
 import { copy, type Labels } from "./copy";
 import { DraftComparison, draftLabels } from "./draft-comparison";
 import { CoursePractice, practiceLabels, PracticeReview } from "./practice-review";
-import { resumeLesson, reviewCount, validStep } from "./recall";
+import { resumeLesson, retryLesson, reviewCount, validStep } from "./recall";
 import { VideoSlot, VisualStep, visualLabels } from "./visual-lesson";
 import type { SiteLanguageCode } from "../site-language";
 import { StudySession, type Lesson, type Progress } from "./session";
@@ -33,11 +33,19 @@ const questionLabels = {
   es: { fresh: "Responder la pregunta", retry: "Volver a intentarlo", check: "Revisar la respuesta", first: "Empieza por el paso" },
 };
 
+const retryLabels = {
+  en: { jump: "Revisit this question", course: "Try the question again" },
+  ru: { jump: "Вернуться к вопросу", course: "Попробуйте ответить ещё раз" },
+  uk: { jump: "Повернутися до запитання", course: "Спробуйте відповісти ще раз" },
+  es: { jump: "Volver a la pregunta", course: "Vuelve a responder la pregunta" },
+};
+
 function pendingSteps(lesson: Lesson, progress: Progress, t: Labels, code: SiteLanguageCode) {
   const remaining: { index: number; label: string }[] = [];
   const words = questionLabels[code];
   let attempts = 0;
   let suggested = "";
+  let suggestedIndex = -1;
   lesson.blocks.forEach((block,index) => {
     if (block.type === "question") {
       const answer = progress.answers[block.id];
@@ -50,6 +58,7 @@ function pendingSteps(lesson: Lesson, progress: Progress, t: Labels, code: SiteL
       // Prefer the unresolved question with most attempts. Keep ties in lesson order.
       if (!progress.finishedAt && retry && answer.attempts > attempts) {
         suggested = words.first + " " + (index + 1);
+        suggestedIndex = index;
         attempts = answer.attempts;
       }
     }
@@ -61,7 +70,7 @@ function pendingSteps(lesson: Lesson, progress: Progress, t: Labels, code: SiteL
     if (block.type === "aiFeedback" && !progress.practices[block.practiceBlockId].reviewed)
       remaining.push({ index, label: [practiceLabel(lesson,block.practiceBlockId,t),t.check].filter(Boolean).join(" · ") });
   });
-  return { remaining, suggested };
+  return { remaining, suggested, suggestedIndex };
 }
 
 function Recap({ t, lesson, progress, session, disabled, code }: Reader) {
@@ -209,6 +218,7 @@ export default function Study() {
   const available = library?.available ?? (library?.gelAvailable ? ["gel"] : []);
   const progress = lesson && library?.records[lesson.id];
   const resume = library && !lesson ? resumeLesson(library.lessons, library.records) : undefined;
+  const retry = library && !lesson && !error ? retryLesson(library.lessons, library.records) : undefined;
   const suggested = library && !lesson && !resume && library.lessons.some(item => library.records[item.id]?.finishedAt)
     ? library.lessons.find(item => !library.records[item.id]) : undefined;
   const step = progress?.step ?? 0;
@@ -220,14 +230,22 @@ export default function Study() {
   const locked = moving || error === "conflict" || !!progress?.finishedAt;
   const pending = lesson && progress && !progress.finishedAt && step < lesson.blocks.length
     ? pendingSteps(lesson,progress,t,code) : null;
-  const pendingList = lesson && pending && pending.remaining.length > 0 && <details className="study-pending" key={"pending-"+step}>
-    <summary>{draftLabels[code].left} · {pending.remaining.length}{pending.suggested && " · " + pending.suggested}</summary>
-    {pending.remaining.map(({index,label}) => <button key={index} className="study-fix" disabled={disabled || index === step}
-      aria-current={index === step ? "step" : undefined} onClick={() => session.save(index)}>
-      {t.step} {index + 1} · {label} {index !== step && "→"}
-    </button>)}
-    <button className="study-fix" disabled={disabled} onClick={() => session.save(lesson.blocks.length)}>{t.summary} →</button>
-  </details>;
+  const jump = pending && !error && lesson?.id !== "GL05.1" &&
+    pending.suggestedIndex >= 0 && pending.suggestedIndex !== step;
+  const pendingList = lesson && pending && pending.remaining.length > 0 && <>
+    {jump && <button type="button" className="study-fix study-recall" disabled={disabled}
+      onClick={() => session.save(pending.suggestedIndex)}>
+      {retryLabels[code].jump} · {t.step} {pending.suggestedIndex + 1} →
+    </button>}
+    <details className="study-pending" key={"pending-"+step}>
+      <summary>{draftLabels[code].left} · {pending.remaining.length}{!jump && pending.suggested && " · " + pending.suggested}</summary>
+      {pending.remaining.map(({index,label}) => <button key={index} className="study-fix" disabled={disabled || index === step}
+        aria-current={index === step ? "step" : undefined} onClick={() => session.save(index)}>
+        {t.step} {index + 1} · {label} {index !== step && "→"}
+      </button>)}
+      <button className="study-fix" disabled={disabled} onClick={() => session.save(lesson.blocks.length)}>{t.summary} →</button>
+    </details>
+  </>;
   const status = busy ? "busy" : dirty ? "dirty" : "saved";
   return <main className="study-page" lang={code}>
     <div className="study-shell">
@@ -310,8 +328,17 @@ export default function Study() {
           {resume && <button className="study-resume" disabled={disabled} data-resume-lesson={resume.id}
             onClick={() => session.open(resume.id)}>
             <span><strong>{practiceLabels[code].resume} · {resume.id}</strong>
-              <span lang="ru">{resume.title}</span></span>
+              <span lang="ru">{resume.title}</span>
+              {retry?.lesson.id === resume.id && <span className="study-retry-note">
+                {retryLabels[code].course} · {t.attempts} {retry.attempts}
+              </span>}</span>
             <span>{t.step} {library.records[resume.id].step + 1} {t.of} {resume.steps + 1} →</span>
+          </button>}
+          {retry && retry.lesson.id !== resume?.id && <button className="study-resume" disabled={disabled}
+            data-retry-lesson={retry.lesson.id} onClick={() => session.open(retry.lesson.id)}>
+            <span><strong>{retryLabels[code].course} · {retry.lesson.id}</strong>
+              <span lang="ru">{retry.lesson.title}</span></span>
+            <span>{t.attempts} {retry.attempts} →</span>
           </button>}
           {suggested && suggested.id !== linked?.id && <button className="study-resume" disabled={disabled} data-next-lesson={suggested.id}
             onClick={() => session.open(suggested.id)}>

@@ -268,7 +268,9 @@
   line-height: 1.45;
   margin-bottom: 18px;
 }
-.study-resume > span:first-child { flex: 1 1 260px; min-width: 0; }
+.study-resume > span { min-width: 0; overflow-wrap: anywhere; }
+.study-resume > span:first-child { flex: 1 1 260px; }
+.study-retry-note { display: block; margin-top: 6px; color: #ffdfd5; font-size: 14px; }
 .study-resume strong { color: #ffdfd5; display: block; margin-bottom: 3px; }
 .study-resume:focus-visible { outline: 2px solid #ffdfd5; outline-offset: 3px; }
 .study-resume:enabled:hover { background: #ffede823; }

@@ -478,6 +478,42 @@ function Settings({ user, renamed, deleted, ...controls }: Controls & {
   );
 }
 
+// The last activity for a course can be a revisit to a completed lesson.
+// Compare the timestamps of the unfinished lessons themselves instead.
+function latestStudy(user: Profile) {
+  if (!user.verified || user.studyAccess !== true || !books.some(book => user[`${book}Access`] === true)) return;
+  let latest: { topic: NonNullable<ReturnType<typeof savedTopic>>; book?: Book; step: number; updatedAt: number } | undefined;
+  for (const book of [undefined, ...books] as const) {
+    if (book && user[`${book}Access`] !== true) continue;
+    const study = book ? user[`${book}Study`] : user.study;
+    if (!study || !Array.isArray(study.lessons) || !Array.isArray(study.finished) ||
+        study.finished.length >= (book ? bookTotals[book] : trialTotal)) continue;
+    for (const row of study.lessons) {
+      if (row.finishedAt !== null || study.finished.includes(row.id) ||
+          !Number.isSafeInteger(row.step) || row.step < 1 ||
+          !Number.isSafeInteger(row.updatedAt) || row.updatedAt <= (latest?.updatedAt ?? 0)) continue;
+      const topic = savedTopic(row.id, book ?? "manicure");
+      if (topic) latest = { topic, book, step: row.step, updatedAt: row.updatedAt };
+    }
+  }
+  return latest;
+}
+
+function StudyShortcut({ user, lang }: { user: Profile; lang: SiteLanguageCode }) {
+  const last = latestStudy(user);
+  if (!last) return null;
+  const { topic, book, step } = last;
+  const href = basePath + (book ? bookUrl(book) : "/study/") + "#lesson=" + topic.id;
+  return <a className="account-resume" href={href}>
+    <span>
+      <strong>{studyCopy[lang].resume} · {topic.id}</strong>
+      <span>{topic[lang]}</span>
+      <small>{courseName(book ?? "manicure", lang)} · {progressCopy[lang].step} {step}</small>
+    </span>
+    <span aria-hidden="true">→</span>
+  </a>;
+}
+
 function StudyInvitation({ lang, study, book }: { lang: SiteLanguageCode; study?: StudyProgress; book?: Book }) {
   const heading = book ? "account-" + book + "-title" : "account-study-title";
   const total = book ? bookTotals[book] : trialTotal;
@@ -842,6 +878,7 @@ export default function Account() {
                   {t.admin} <span aria-hidden="true">↗</span>
                 </Link>}
                 {user?.verified && user.studyAccess === true && <>
+                  <StudyShortcut user={user} lang={code}/>
                   <StudyInvitation lang={code} study={user.study}/>
                   {books.map(book => user[`${book}Access`] === true &&
                     <StudyInvitation key={book} lang={code} study={user[`${book}Study`]} book={book}/>)}
