@@ -11,7 +11,8 @@ import { DraftComparison, draftLabels } from "./draft-comparison";
 import { CoursePractice, practiceLabels, PracticeReview } from "./practice-review";
 import { resumeLesson, retryLesson, reviewCount, validStep } from "./recall";
 import { VisualStep, visualLabels } from "./visual-lesson";
-import { LessonDiagram, LessonOverview, MediaSlot } from "./lesson-media";
+import { IllustratedTools, ToolIndex } from "./illustrated-tools";
+import { LessonDiagram, LessonOverview, MediaSlot, DiagramReference } from "./lesson-media";
 import type { SiteLanguageCode } from "../site-language";
 import { StudySession, type Lesson, type Progress } from "./session";
 
@@ -294,12 +295,15 @@ export default function Study() {
                   <option value={lesson.blocks.length}>{lesson.blocks.length + 1} · {t.summary}</option>
                 </select>
               </label>
-              <LessonOverview key={lesson.id} code={code} lesson={lesson}/>
+              <LessonOverview key={"overview-" + lesson.id} code={code} lesson={lesson}/>
+              <ToolIndex key={"guide-" + lesson.id} code={code}/>
               <span className="study-save" data-state={status} role="status">{!error && t[status]}</span>
             </div>
             <progress aria-label={t.step} value={step+1} max={lesson.blocks.length+1}/>
             {progress.finishedAt && <p className="study-readonly">✓ {t.readOnly}</p>}
             {step === 0 && <MediaSlot kind="video" code={code} lesson={lesson}/>}
+            <IllustratedTools key={"items-" + lesson.id} code={code} lesson={lesson} step={step}/>
+            {!lesson.visual && step > 0 && <DiagramReference key={lesson.id + "/" + step} code={code} lesson={lesson}/>}
             {lesson.visual && step > 0 && <button type="button" className="vs-link vs-begin" disabled={disabled}
               onClick={()=>session.save(0)}>↶ {visual.start}</button>}
             {!lesson.visual && step === 0 && <p className="study-objective" lang="ru">{lesson.objective}</p>}

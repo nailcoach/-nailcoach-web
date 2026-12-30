@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import Image from "next/image";
 import type { SiteLanguageCode } from "../site-language";
 import type { Lesson, Diagram } from "./session";
+import { IllustratedTools } from "./illustrated-tools";
 import { copy } from "./copy";
 import { visualLabels, VideoSlot, VisualStep } from "./visual-lesson";
 
@@ -44,7 +45,9 @@ function Switcher({ scene, code }: { scene: Diagram; code: SiteLanguageCode }) {
   const view = scene.views[index];
   const controls = <div className="dm-controls" role="group" aria-label={labels[code].views}>
     {scene.views.map((option,i) => <button key={i} type="button" lang="ru" aria-pressed={i===index}
-      onClick={() => setIndex(i)}>{option.label}</button>)}
+      onClick={() => setIndex(i)}>
+      <span className="it-thumb" aria-hidden="true"><Drawing view={option}/></span>{option.label}
+    </button>)}
   </div>;
   const caption = <p className="dm-caption" lang="ru" aria-live="polite" aria-atomic="true">{view.caption}</p>;
   function enlarge() {
@@ -88,6 +91,21 @@ export function LessonDiagram({ lesson, code }: MediaProps) {
   return scene ? <Switcher key={lesson.id} scene={scene} code={code}/> : null;
 }
 
+// The saved step may be anywhere in a lesson. Reference views do not move it.
+export function DiagramReference({ lesson, code }: MediaProps) {
+  const scene = lesson.diagram;
+  if (!scene) return null;
+  return <details className="it-reference">
+    <summary>
+      <span>{labels[code].views}</span>
+      <span className="it-samples" aria-hidden="true">
+        {scene.views.map((v, i) => <Drawing key={i} view={v}/>)}
+      </span>
+    </summary>
+    <LessonDiagram lesson={lesson} code={code}/>
+  </details>;
+}
+
 // Use only fields already released to the learner. There is no study session,
 // answer key, example answer, draft or action that can change a bookmark here.
 export function LessonOverview({ lesson, code }: MediaProps) {
@@ -102,7 +120,7 @@ export function LessonOverview({ lesson, code }: MediaProps) {
       </svg>{words.overview}
     </button>
     <dialog ref={dialog} className="vs-view dm-overview" aria-label={words.overview}
-      onClose={()=>setOpen(false)} onClick={e=>{if(e.target===dialog.current) dialog.current?.close();}}>
+      onClose={e => { if (e.target === e.currentTarget && !e.currentTarget.open) setOpen(false); }} onClick={e=>{if(e.target===dialog.current) dialog.current?.close();}}>
       <div>
         <div className="vs-view-bar"><strong>{words.overview} · {lesson.id}</strong>
           <button type="button" className="vs-link" onClick={()=>dialog.current?.close()}>{visualLabels(code).close} ×</button>
@@ -111,6 +129,7 @@ export function LessonOverview({ lesson, code }: MediaProps) {
           <h2 lang="ru">{lesson.title}</h2>
           <p className="study-note">{words.note}</p>
           <MediaSlot code={code} lesson={lesson} kind="video"/>
+          <IllustratedTools code={code} lesson={lesson}/>
           {!lesson.visual && <p lang="ru">{lesson.objective}</p>}
           {lesson.blocks.map((block,i) => <section key={block.id} className="dm-section">
             <div className="study-meta">{words.step} {i+1} · {t[block.type]}</div>
