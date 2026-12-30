@@ -15,16 +15,11 @@ const labels = {
 };
 type MediaProps = { code: SiteLanguageCode; lesson: Lesson };
 
-function hasMedia(lesson: Lesson) {
-  return !!lesson.diagram || (lesson.id === pilot && !!lesson.visual);
-}
-
 export function MediaSlot({ code, lesson, kind }: MediaProps & { kind: "video" | "photo" }) {
-  if (!hasMedia(lesson)) return null;
   const video = kind === "video";
   if (video && lesson.visual) return <VideoSlot video={lesson.visual.video}/>;
   const scene = lesson.diagram;
-  const description = video ? (scene?.title ?? lesson.title) : (scene?.photo ?? pilotPhoto);
+  const description = video ? (scene?.title ?? lesson.title) : (scene?.photo ?? (lesson.id === pilot ? pilotPhoto : lesson.title));
   return <aside className="vs-video dm-slot" data-media={kind}>
     <svg aria-hidden="true" width="27" height="27" viewBox="0 0 24 24" fill="none"
       stroke="currentColor" strokeWidth="1.55" strokeLinejoin="round" strokeLinecap="round">
@@ -99,7 +94,6 @@ export function LessonOverview({ lesson, code }: MediaProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
   const t = copy[code], words = labels[code];
-  if (!hasMedia(lesson)) return null;
   return <>
     <button className="vs-link dm-open" type="button" aria-haspopup="dialog"
       onClick={()=>{setOpen(true); dialog.current?.showModal(); dialog.current?.scrollTo(0,0);}}>

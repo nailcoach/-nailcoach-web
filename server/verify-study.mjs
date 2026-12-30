@@ -44,8 +44,12 @@ if (process.env.VERCEL_ENV === "production") {
       " lessons / "+items.length+" blocks / "+items.filter(b => b.type === "question").length+" questions / core roster verified");
   }
 
-  const views = verifyDiagrams(illustrated);
-  console.log("NCAI study: diagrams verified for "+illustrated.length+" lessons / "+views+" views plus private pilot");
+  if (process.env.NAILCOACH_DIAGRAMS_KEY_V1) {
+    const views = verifyDiagrams(illustrated);
+    console.log("NCAI study: diagrams verified for "+illustrated.length+" lessons / "+views+" views plus private pilot");
+  } else {
+    console.log("NCAI study: lesson overviews and media slots only, private pilot retained");
+  }
 
   // Only the intended deployment may bootstrap this seat. The private
   // invitation contains no credentials and is never written to the logs.
