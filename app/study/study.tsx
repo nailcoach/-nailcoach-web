@@ -181,6 +181,14 @@ function Block(props: Reader) {
   </section>;
 }
 
+const studyBuild = process.env.NEXT_PUBLIC_STUDY_BUILD;
+const updateCopy = {
+  ru: ["Доступна новая версия сайта", "Обновить страницу"],
+  uk: ["Доступна нова версія сайту", "Оновити сторінку"],
+  en: ["A new site version is available", "Refresh page"],
+  es: ["Hay una nueva versión del sitio", "Actualizar página"],
+};
+
 export default function Study() {
   const { code } = useSiteLanguage();
   const t = copy[code];
@@ -250,6 +258,14 @@ export default function Study() {
       <button className="study-fix" disabled={disabled} onClick={() => session.save(lesson.blocks.length)}>{t.summary} →</button>
     </details>
   </>;
+  // A restored tab may still run the previous reader. Never interrupt editing
+  // or force a reload. The server validates the saved step on the next visit.
+  const revision = library?.studyBuild;
+  const updateUrl = revision && studyBuild && revision !== studyBuild &&
+    !busy && !moving && !dirty && !error && !comparison
+    ? base + (library?.course ? bookUrl(library.course) + "&" : "/study/?") +
+      "v=" + revision + (lesson && progress ? "#lesson=" + encodeURIComponent(lesson.id) : "")
+    : null;
   const status = busy ? "busy" : dirty ? "dirty" : "saved";
   return <main className="study-page" lang={code}>
     <div className="study-shell">
@@ -273,6 +289,10 @@ export default function Study() {
           </details>}
           <span>{t.access}</span>
         </div>
+        {updateUrl && <aside className="study-update" role="status">
+          <span>{updateCopy[code][0]}</span>
+          <a href={updateUrl}>{updateCopy[code][1]} ↻</a>
+        </aside>}
         {comparison && lesson && progress && dirty ?
           <DraftComparison code={code} lesson={lesson} practiceId={dirty} mine={progress.practices[dirty]}
             saved={comparison.saved.records[lesson.id].practices[dirty]} canSave={comparison.canSave}

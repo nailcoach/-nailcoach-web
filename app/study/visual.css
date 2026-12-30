@@ -250,3 +250,13 @@
   .it-open svg, .dm-open > svg { margin-right:4px; width:15px; }
   .study-status { column-gap:5px; }
 }
+
+.study-update {
+  display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap;
+  gap:2px 12px; margin:0 0 18px; background:#fff5ee; color:#513334;
+  font-size:15px; line-height:1.4; padding:10px 16px; border-radius:16px;
+}
+.study-update a {
+  display:inline-flex; align-items:center; min-height:44px; color:var(--wine);
+  font-weight:650; text-decoration:underline; text-underline-offset:4px;
+}

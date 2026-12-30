@@ -6,6 +6,7 @@ const nextConfig: NextConfig = {
   output: "export",
   trailingSlash: true,
   basePath,
+  env: { NEXT_PUBLIC_STUDY_BUILD: process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 12) ?? "" },
   images: {
     unoptimized: true
   }

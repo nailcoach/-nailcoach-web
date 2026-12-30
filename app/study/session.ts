@@ -11,6 +11,7 @@ export type Progress = {
 };
 type Summary = { id: string; title: string; moduleId: string; objective: string; estimatedMinutes: number | null; steps: number };
 type Library = {
+  studyBuild?: string;
   number: string; lessons: Summary[]; records: Record<string, Progress>;
   course?: Book; available?: Book[]; gelAvailable?: boolean;
   modules?: { id: string; title: string; outcome: string; lessonIds: string[] }[];
@@ -101,7 +102,9 @@ async function request(book: Book | null | undefined, body?: object, read?: {res
     keepalive: !!body,
   });
   if (!response.ok) throw response.status;
-  return response.json();
+  const data = await response.json();
+  const build = response.headers.get("X-Study-Build");
+  return build && /^[a-f0-9]{12}$/.test(build) ? { ...data, studyBuild: build } : data;
 }
 
 // Only this browser view keeps the lesson and draft in memory. Serialize saves
@@ -179,7 +182,7 @@ export class StudySession {
         ? { saved: index, canSave: !current.finishedAt &&
             Number.isSafeInteger(current.revision) && current.revision >= previous.revision }
         : undefined;
-      this.update({ state: "ready", library: keep ? library : index, error, comparison,
+      this.update({ state: "ready", library: keep && library ? { ...library, studyBuild: index.studyBuild } : index, error, comparison,
         lesson: !leave && lesson && (keep || usable) ? lesson : selected, dirty: keep, busy: false, moving: false });
       if (keep && !error) this.schedule();
       if ((comparison || selected || leave) && !document.hidden) this.moveTop();
@@ -343,7 +346,8 @@ export class StudySession {
       const changed = action === "save" && latest && latest !== prev ? this.view.dirty : null;
       const record: Progress = result.record;
       if (changed && latest) record.practices[changed] = latest.practices[changed];
-      this.update({ library: { ...library, records:{...library.records,[id]:record} }, dirty: changed,
+      this.update({ library: { ...library, studyBuild: result.studyBuild ?? library.studyBuild,
+        records:{...library.records,[id]:record} }, dirty: changed,
         lesson: close ? null : result.lesson ?? lesson });
       if (changed) this.schedule();
       if (action === "open" || close || fields.step != null) this.moveTop();
