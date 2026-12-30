@@ -10,7 +10,8 @@ import { copy, type Labels } from "./copy";
 import { DraftComparison, draftLabels } from "./draft-comparison";
 import { CoursePractice, practiceLabels, PracticeReview } from "./practice-review";
 import { resumeLesson, retryLesson, reviewCount, validStep } from "./recall";
-import { VideoSlot, VisualStep, visualLabels } from "./visual-lesson";
+import { VisualStep, visualLabels } from "./visual-lesson";
+import { LessonDiagram, LessonOverview, MediaSlot } from "./lesson-media";
 import type { SiteLanguageCode } from "../site-language";
 import { StudySession, type Lesson, type Progress } from "./session";
 
@@ -108,6 +109,7 @@ function Block(props: Reader) {
   if (block.type === "text") return <>
     <h2 lang="ru">{block.title}</h2>
     {figure}
+    {!lesson.visual && progress.step === 0 && <LessonDiagram code={props.code} lesson={lesson}/>}
     <div className="study-text" lang="ru">{block.text}</div>
   </>;
   if (block.type === "question") {
@@ -133,6 +135,7 @@ function Block(props: Reader) {
   const taskLabel = practiceLabel(lesson,practiceId,t);
   if (block.type === "practice") return <section className="study-practice" data-practice-id={practiceId}>
     {taskLabel && <p className="study-note">{taskLabel}</p>}
+    <MediaSlot kind="photo" code={props.code} lesson={lesson}/>
     {figure && <h2>{t.practice}</h2>}
     {figure}
     {figure ? <p lang="ru">{block.task}</p> : <h2 lang="ru">{block.task}</h2>}
@@ -291,11 +294,12 @@ export default function Study() {
                   <option value={lesson.blocks.length}>{lesson.blocks.length + 1} · {t.summary}</option>
                 </select>
               </label>
+              <LessonOverview key={lesson.id} code={code} lesson={lesson}/>
               <span className="study-save" data-state={status} role="status">{!error && t[status]}</span>
             </div>
             <progress aria-label={t.step} value={step+1} max={lesson.blocks.length+1}/>
             {progress.finishedAt && <p className="study-readonly">✓ {t.readOnly}</p>}
-            {lesson.visual && step === 0 && <VideoSlot video={lesson.visual.video}/>}
+            {step === 0 && <MediaSlot kind="video" code={code} lesson={lesson}/>}
             {lesson.visual && step > 0 && <button type="button" className="vs-link vs-begin" disabled={disabled}
               onClick={()=>session.save(0)}>↶ {visual.start}</button>}
             {!lesson.visual && step === 0 && <p className="study-objective" lang="ru">{lesson.objective}</p>}

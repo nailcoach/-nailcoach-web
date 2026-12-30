@@ -15,7 +15,9 @@ type Library = {
   course?: Book; available?: Book[]; gelAvailable?: boolean;
   modules?: { id: string; title: string; outcome: string; lessonIds: string[] }[];
 };
+export type Diagram = { title: string; photo: string; views: { label: string; caption: string; svg: string }[] };
 export type Lesson = Omit<Summary, "steps"> & {
+  diagram?: Diagram;
   visual?: import("./visual-lesson").Visual;
   blocks: Array<{ id: string } & (
     | { type: "text"; title: string; text: string }

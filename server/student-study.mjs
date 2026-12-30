@@ -1,3 +1,4 @@
+import { lessonDiagram } from "./study-diagrams.mjs";
 import { productionVisual, studyVisual } from "./study-visual.mjs";
 import { books } from "./study-books.mjs";
 import { BlobPreconditionFailedError } from "@vercel/blob";
@@ -24,7 +25,8 @@ function reader(lesson, written, course, kit) {
     : written && block.type === "practice" ? {...block,exampleAnswer:undefined} : block);
   const reinforcement = written ? {...lesson.reinforcement,keyPoints:[]} : lesson.reinforcement;
   const visual = studyVisual(course,lesson,kit);
-  return {...summary(lesson),blocks,reinforcement,...(visual && {visual})};
+  const diagram = !visual && lessonDiagram(lesson.id);
+  return {...summary(lesson),blocks,reinforcement,...(visual && {visual}),...(diagram && {diagram})};
 }
 
 const tasks = lesson => lesson.blocks.filter(b => b.type === "practice");

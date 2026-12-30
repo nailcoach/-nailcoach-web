@@ -100,3 +100,47 @@
 @media (max-width:678px) {
   .vs-pan-help { display:block; text-align:center; font-size:13px; padding:12px; }
 }
+
+/* Illustrations and planned media belong to the existing steps. */
+.study-reader .dm-slot[data-media="photo"] {
+  background:linear-gradient(112deg,#eee1e7,#faf2f4);
+}
+.dm-slot > div { min-width:0; }
+.study-status .dm-open { margin-right:auto; gap:8px; }
+.dm-open::before {
+  content:""; width:15px; height:12px; border-block:2px solid currentColor;
+  background:linear-gradient(currentColor,currentColor) center / 100% 2px no-repeat;
+}
+.dm-demo { margin:16px 0 24px; line-height:1.46; }
+.dm-demo .vs-label { margin-bottom:8px; }
+.dm-demo .vs-plate { max-width:550px; }
+.dm-controls { display:flex; flex-wrap:wrap; gap:7px; margin:12px 0; }
+.dm-controls button {
+  color:#67354b; background:#fffdfb; border:1px solid #cbaeb6;
+  border-radius:14px; min-height:46px; padding:9px 14px; flex:1 1 110px;
+  min-width:0; font:600 15px/1.32 var(--sans); overflow-wrap:anywhere;
+}
+.dm-controls button[aria-pressed="true"] { color:white; background:var(--wine); border-color:var(--wine); }
+.dm-controls button[aria-pressed="true"]::before { content:"✓ "; }
+.study-card .dm-caption { margin:0; font-size:15px; color:#584741; line-height:1.55; }
+.dm-zoom .dm-controls { margin:14px 16px; }
+.dm-zoom .dm-caption { padding:0 18px 18px; }
+.dm-zoom .vs-pan { background:linear-gradient(135deg,#e4ccc3,#fff8eb 45%,#e4c5b8); }
+.dm-zoom .vs-view-bar button, .dm-overview .vs-view-bar button { flex-shrink:0; }
+.dm-overview { width:min(94vw,820px); background:#fffdf9; line-height:1.56; overscroll-behavior:contain; }
+.dm-overview > div > .vs-view-bar { border-bottom:1px solid var(--line); background:#fff7f2; }
+.dm-body { padding:clamp(16px,4vw,36px); }
+.dm-body > .study-note { margin:0 0 18px; font-size:14px; }
+.dm-section { border-top:1px solid var(--line); margin-top:24px; padding-top:24px; }
+.dm-section .study-meta { color:var(--wine); }
+.dm-section h3 { margin:4px 0 14px; }
+@media (hover:hover) {
+  .dm-controls button[aria-pressed="false"]:hover { background:#fbefed; }
+}
+@media (max-width:560px) {
+  .study-status .dm-open { margin-right:0; }
+  .study-status:has(.dm-open) { gap:4px 8px; }
+  .study-status:has(.dm-open) .study-save { flex-basis:100%; }
+  .dm-controls button { font-size:14px; flex-basis:104px; padding:8px; }
+  .dm-overview .vs-view-bar { padding:5px 13px; }
+}

@@ -1,5 +1,6 @@
 import modeling from "../app/courses/modeling-outline.json" with { type: "json" };
 import strengthening from "../app/courses/strengthening-outline.json" with { type: "json" };
+import { verifyDiagrams } from "./study-diagrams.mjs";
 import { productionVisual, studyVisual } from "./study-visual.mjs";
 import { privateStore, ownerEmail } from "./private-store.mjs";
 import { provisionExtraSeat } from "./study-invite.mjs";
@@ -29,6 +30,7 @@ if (process.env.VERCEL_ENV === "production") {
   if (!ready || !studyVisual("gel", pilot, productionVisual))
     throw new Error("NCAI study: private diagram package or lesson structure is invalid");
   console.log("NCAI study: private diagram package verified for 1 lesson");
+  const illustrated = [...productionPacket.lessons, ...productionPacket.gel.lessons.filter(l => l.id !== pilot.id)];
   for (const [course,outline] of Object.entries({modeling,strengthening})) {
     const book = ready && await productionPacket?.[course]?.(privateStore);
     if (!ready || !book || outline.length !== book.modules.length ||
@@ -36,10 +38,14 @@ if (process.env.VERCEL_ENV === "production") {
           m.lessons.length !== book.modules[i].lessonIds.length) ||
         outline.flatMap(m => m.lessons).some((l,i) => l.id !== book.lessons[i].id || l.ru !== book.lessons[i].title))
       throw new Error("NCAI study: "+course+" validation failed");
+    illustrated.push(...book.lessons);
     const items = book.lessons.flatMap(l => l.blocks);
     console.log("NCAI study: "+course+" / "+book.modules.length+" modules / "+book.lessons.length+
       " lessons / "+items.length+" blocks / "+items.filter(b => b.type === "question").length+" questions / core roster verified");
   }
+
+  const views = verifyDiagrams(illustrated);
+  console.log("NCAI study: diagrams verified for "+illustrated.length+" lessons / "+views+" views plus private pilot");
 
   // Only the intended deployment may bootstrap this seat. The private
   // invitation contains no credentials and is never written to the logs.
