@@ -102,7 +102,11 @@ export function LessonOverview({ lesson, code }: MediaProps) {
   if (!hasMedia(lesson)) return null;
   return <>
     <button className="vs-link dm-open" type="button" aria-haspopup="dialog"
-      onClick={()=>{setOpen(true); dialog.current?.showModal(); dialog.current?.scrollTo(0,0);}}>{words.overview}</button>
+      onClick={()=>{setOpen(true); dialog.current?.showModal(); dialog.current?.scrollTo(0,0);}}>
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round">
+        <path d="M2 4 Q7 2 12 6 Q17 2 22 4 V19 Q17 17 12 21 Q7 17 2 19Z M12 6V21"/>
+      </svg>{words.overview}
+    </button>
     <dialog ref={dialog} className="vs-view dm-overview" aria-label={words.overview}
       onClose={()=>setOpen(false)} onClick={e=>{if(e.target===dialog.current) dialog.current?.close();}}>
       <div>
