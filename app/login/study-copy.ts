@@ -1,7 +1,9 @@
 import { courseLabels } from "../courses/copy";
 import type { SiteLanguageCode } from "../site-language";
 
-export const trialTotal = 6;
+import outline from "../courses/lessons.json";
+
+export const trialTotal = outline.length;
 
 export type StudyProgress = {
   current: string | null;
@@ -21,24 +23,24 @@ export type StudyProgress = {
 };
 
 const en = {
-  title: "Private preview on the website", language: "The six lessons are in Russian.",
+  title: "Private preview on the website", language: "14 modules in Russian. Review edition.",
   separate: "Preview progress is saved separately from your course progress.",
   open: "Open lessons", resume: "Continue learning", revisit: "Review lessons",
 };
 export const studyCopy: Record<SiteLanguageCode, typeof en> = {
   en,
   ru: {
-    title: "Закрытое тестирование на сайте", language: "Шесть пробных уроков на русском языке.",
+    title: "Закрытое тестирование на сайте", language: "14 модулей на русском языке. Версия для проверки Ириной.",
     separate: "Прогресс пробных уроков сохраняется отдельно от основного курса.",
     open: "Открыть уроки", resume: "Продолжить обучение", revisit: "Повторить уроки",
   },
   uk: {
-    title: "Закрите тестування на сайті", language: "Шість пробних уроків російською мовою.",
+    title: "Закрите тестування на сайті", language: "14 модулів російською мовою. Версія для перевірки Іриною.",
     separate: "Прогрес пробних уроків зберігається окремо від основного курсу.",
     open: "Відкрити уроки", resume: "Продовжити навчання", revisit: "Повторити уроки",
   },
   es: {
-    title: "Prueba privada en la web", language: "Las seis lecciones están en ruso.",
+    title: "Prueba privada en la web", language: "14 módulos en ruso. Versión para revisión.",
     separate: "El progreso de prueba se guarda por separado del curso principal.",
     open: "Abrir lecciones", resume: "Continuar aprendiendo", revisit: "Repasar lecciones",
   },

@@ -16,11 +16,23 @@ const labels = {
 };
 type MediaProps = { code: SiteLanguageCode; lesson: Lesson };
 
-export function MediaSlot({ code, lesson, kind }: MediaProps & { kind: "video" | "photo" }) {
+export function ReviewNote({ lesson, code }: MediaProps) {
+  if (!lesson.reviewQuestion) return null;
+  const heading = { ru: "Вопрос для проверки Ириной", en: "Question for Irina’s review",
+    es: "Pregunta para la revisión de Irina", uk: "Запитання для перевірки Іриною" }[code];
+  return <aside className="study-review-note">
+    <strong>{heading}</strong>
+    <p lang="ru">{lesson.reviewQuestion}</p>
+    {(lesson.id === "08.5" || lesson.id === "09.5") &&
+      <p lang="ru">Пока здесь учебный сценарий. Видеодемонстрацию Ирины ещё предстоит добавить.</p>}
+  </aside>;
+}
+
+export function MediaSlot({ code, lesson, kind, photoPrompt }: MediaProps & { photoPrompt?: string; kind: "video" | "photo" }) {
   const video = kind === "video";
   if (video && lesson.visual) return <VideoSlot video={lesson.visual.video}/>;
   const scene = lesson.diagram;
-  const description = video ? (scene?.title ?? lesson.title) : (scene?.photo ?? (lesson.id === pilot ? pilotPhoto : lesson.title));
+  const description = video ? (scene?.title ?? lesson.title) : (photoPrompt ?? scene?.photo ?? (lesson.id === pilot ? pilotPhoto : lesson.title));
   return <aside className="vs-video dm-slot" data-media={kind}>
     <svg aria-hidden="true" width="27" height="27" viewBox="0 0 24 24" fill="none"
       stroke="currentColor" strokeWidth="1.55" strokeLinejoin="round" strokeLinecap="round">
@@ -128,12 +140,13 @@ export function LessonOverview({ lesson, code }: MediaProps) {
         {open && <div className="dm-body">
           <h2 lang="ru">{lesson.title}</h2>
           <p className="study-note">{words.note}</p>
+          <ReviewNote code={code} lesson={lesson}/>
           <MediaSlot code={code} lesson={lesson} kind="video"/>
           <IllustratedTools code={code} lesson={lesson}/>
           {!lesson.visual && <p lang="ru">{lesson.objective}</p>}
           {lesson.blocks.map((block,i) => <section key={block.id} className="dm-section">
             <div className="study-meta">{words.step} {i+1} · {t[block.type]}</div>
-            {block.type === "practice" && <MediaSlot code={code} lesson={lesson} kind="photo"/>}
+            {block.type === "practice" && <MediaSlot code={code} lesson={lesson} photoPrompt={block.photoPrompt} kind="photo"/>}
             {block.type === "text" && <h3 lang="ru">{block.title}</h3>}
             {block.type === "question" && <h3 lang="ru">{block.question}</h3>}
             {lesson.visual ? <VisualStep visual={lesson.visual} code={code} step={i} checked={false}/>

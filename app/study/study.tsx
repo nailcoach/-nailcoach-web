@@ -12,7 +12,7 @@ import { CoursePractice, practiceLabels, PracticeReview } from "./practice-revie
 import { resumeLesson, retryLesson, reviewCount, validStep } from "./recall";
 import { VisualStep, visualLabels } from "./visual-lesson";
 import { IllustratedTools, ToolIndex } from "./illustrated-tools";
-import { LessonDiagram, LessonOverview, MediaSlot, DiagramReference } from "./lesson-media";
+import { LessonDiagram, LessonOverview, ReviewNote, MediaSlot, DiagramReference } from "./lesson-media";
 import type { SiteLanguageCode } from "../site-language";
 import { StudySession, type Lesson, type Progress } from "./session";
 
@@ -136,7 +136,7 @@ function Block(props: Reader) {
   const taskLabel = practiceLabel(lesson,practiceId,t);
   if (block.type === "practice") return <section className="study-practice" data-practice-id={practiceId}>
     {taskLabel && <p className="study-note">{taskLabel}</p>}
-    <MediaSlot kind="photo" code={props.code} lesson={lesson}/>
+    <MediaSlot kind="photo" photoPrompt={block.photoPrompt} code={props.code} lesson={lesson}/>
     {figure && <h2>{t.practice}</h2>}
     {figure}
     {figure ? <p lang="ru">{block.task}</p> : <h2 lang="ru">{block.task}</h2>}
@@ -225,6 +225,7 @@ export default function Study() {
       document.removeEventListener("click",guard,true);
     };
   },[dirty,code,session]);
+  const jumpLabel = { ru:"Перейти к модулю", en:"Jump to module", es:"Ir al módulo", uk:"Перейти до модуля" }[code];
   const detail = library?.course ? bookLabels(library.course, code) : undefined;
   const base = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
   const available = library?.available ?? (library?.gelAvailable ? ["gel"] : []);
@@ -321,6 +322,7 @@ export default function Study() {
             </div>
             <progress aria-label={t.step} value={step+1} max={lesson.blocks.length+1}/>
             {progress.finishedAt && <p className="study-readonly">✓ {t.readOnly}</p>}
+            {step === 0 && <ReviewNote code={code} lesson={lesson}/>}
             {step === 0 && <MediaSlot kind="video" code={code} lesson={lesson}/>}
             <IllustratedTools key={"items-" + lesson.id} code={code} lesson={lesson} step={step}/>
             {!lesson.visual && step > 0 && <DiagramReference key={lesson.id + "/" + step} code={code} lesson={lesson}/>}
@@ -376,13 +378,26 @@ export default function Study() {
           </button>}
           <CoursePractice code={code} session={session} disabled={disabled}
             count={library.lessons.reduce((n,l) => n + reviewCount(library.records[l.id]), 0)}/>
+          {!library.course && !!library.modules?.length && <nav className="study-unit-picker" aria-label={jumpLabel}>
+            <p>{({ru:"14 модулей · Версия для проверки Ириной", en:"14 modules · For Irina’s review",
+              es:"14 módulos · Para revisión de Irina", uk:"14 модулів · Для перевірки Іриною"})[code]}</p>
+            <select aria-label={jumpLabel} defaultValue="" className="study-module-jump" onChange={event => {
+              const target = document.getElementById("study-unit-" + event.currentTarget.value);
+              event.currentTarget.value = "";
+              target?.focus({preventScroll:true});
+              target?.scrollIntoView({block:"start"});
+            }}>
+              <option value="" disabled>{jumpLabel}</option>
+              {library.modules.map(m => <option key={m.id} value={m.id} lang="ru">{m.id} · {m.title}</option>)}
+            </select>
+          </nav>}
           <ol className="study-list">{library.lessons.map(item => {
             const record = library.records[item.id];
             const count = reviewCount(record);
             const stale = record && !validStep(record.step,item.steps);
             const group = library.modules?.find(m => m.lessonIds[0] === item.id);
             return <li key={item.id}>
-              {group && <div className="study-group" lang="ru">
+              {group && <div className="study-group" id={"study-unit-" + group.id} tabIndex={-1} lang="ru">
                 <h2>{group.id} · {group.title}</h2>
                 <p>{group.outcome}</p>
               </div>}

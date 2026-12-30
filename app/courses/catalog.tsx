@@ -102,7 +102,10 @@ function PrivateCourses({ code }: { code: SiteLanguageCode }) {
       {lessons.map((item) => (
         <a key={item.url} href={basePath + item.url}>
           <span className="catalog-private-index" aria-hidden="true">0{item.number}</span>
-          <span>{item.title}<small>{countLabel(code, "lesson", item.count)}</small></span>
+          <span>{item.title}<small>
+            {item.number === 1 && <>{countLabel(code, "module", outlines.manicure.length)} · </>}
+            {countLabel(code, "lesson", item.count)}
+          </small></span>
           <Arrow direction="out" />
         </a>
       ))}

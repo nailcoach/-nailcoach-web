@@ -25,8 +25,9 @@ function reader(lesson, written, course, kit) {
     : written && block.type === "practice" ? {...block,exampleAnswer:undefined} : block);
   const reinforcement = written ? {...lesson.reinforcement,keyPoints:[]} : lesson.reinforcement;
   const visual = studyVisual(course,lesson,kit);
-  const diagram = !visual && lessonDiagram(lesson.id);
-  return {...summary(lesson),blocks,reinforcement,...(visual && {visual}),...(diagram && {diagram})};
+  const diagram = !visual && (lesson.diagram ?? lessonDiagram(lesson.id));
+  return {...summary(lesson),blocks,reinforcement,
+    ...(lesson.reviewOnly && {reviewQuestion:lesson.reviewQuestion}),...(visual && {visual}),...(diagram && {diagram})};
 }
 
 const tasks = lesson => lesson.blocks.filter(b => b.type === "practice");
@@ -215,7 +216,7 @@ export function createStudyHandler(origin, store, owner, packet, kit = productio
         if (lesson.id === resume[0] && validStep(lesson,saved.step)) savedLesson = reader(lesson,written,course,kit);
       }
       return reply({number,lessons:lessons.map(summary),records,resume:savedLesson,
-        ...(written ? {course,modules:selected.modules} : packet.gel && {gelAvailable:true}),
+        modules:selected.modules, ...(written ? {course} : packet.gel && {gelAvailable:true}),
         available:Object.keys(books).filter(key => !!packet[key])});
     }
     const {action,revision} = body;

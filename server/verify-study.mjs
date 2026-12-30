@@ -10,9 +10,15 @@ import { productionPacket, provisionRoster, studyAccess } from "./study-access.m
 // If not configured, leave the rest of the school available and the trial closed.
 let ready;
 if (process.env.VERCEL_ENV === "production" && process.env.NAILCOACH_STUDY_P1) {
+  if (productionPacket?.lessons?.length !== 63 || productionPacket.modules?.length !== 14)
+    throw new Error("NCAI study: invalid manicure review release");
+  const blocks = productionPacket.lessons.flatMap(l => l.blocks);
+  const count = type => blocks.filter(b => b.type === type).length;
+  if (count("practice") !== 66 || count("question") !== 171 || count("aiFeedback") !== 66)
+    throw new Error("NCAI study: unexpected exercise coverage");
   try {
     ready = await provisionRoster(privateStore, ownerEmail, productionPacket);
-    console.log(ready ? "NCAI study: 6 lessons / 52 blocks / 17 questions / core roster verified"
+    console.log(ready ? "NCAI study: 14 modules / 63 lessons / 171 questions / 66 exercises / core roster verified"
       : "NCAI study: enrollment could not be verified");
   } catch {
     console.warn("NCAI study: private storage unavailable during enrollment check");
@@ -48,7 +54,7 @@ if (process.env.VERCEL_ENV === "production") {
     const views = verifyDiagrams(illustrated);
     console.log("NCAI study: diagrams verified for "+illustrated.length+" lessons / "+views+" views plus private pilot");
   } else {
-    console.log("NCAI study: lesson overviews and media slots only, private pilot retained");
+    throw new Error("NCAI study: missing diagram gallery");
   }
 
   // Only the intended deployment may bootstrap this seat. The private

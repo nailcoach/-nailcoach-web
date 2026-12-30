@@ -31,7 +31,7 @@ export function verifyDiagrams(lessons) {
   const text = s => typeof s === "string" && !!s.trim();
   let count = 0;
   for (const lesson of lessons) {
-    const item = lessonDiagram(lesson.id);
+    const item = lesson.diagram ?? lessonDiagram(lesson.id);
     if (!text(item?.title) || !text(item.photo) || !Array.isArray(item.views) ||
         item.views.length < 2 || item.views.length > 3 ||
         new Set(item.views.map(v => v.svg)).size !== item.views.length ||
@@ -42,7 +42,7 @@ export function verifyDiagrams(lessons) {
       throw new Error("NCAI study: incomplete diagram package");
     count += item.views.length;
   }
-  if (new Set(lessons.map(l => l.id)).size !== lessons.length || Object.keys(cache ?? {}).length !== lessons.length)
+  if (new Set(lessons.map(l => l.id)).size !== lessons.length || Object.keys(cache ?? {}).length !== lessons.filter(l => !l.diagram).length)
     throw new Error("NCAI study: diagram coverage mismatch");
   return count;
 }

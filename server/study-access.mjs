@@ -1,3 +1,4 @@
+import { expandManicure } from "./manicure-review.mjs";
 import { hasExtraSeat } from "./study-invite.mjs";
 import { books, privateBooks } from "./study-books.mjs";
 import { brotliDecompressSync, gunzipSync } from "node:zlib";
@@ -104,8 +105,9 @@ export function decodeBook(course,encoded) {
   } catch { return null; }
 }
 
-const core = process.env.VERCEL_ENV === "production"
+const seed = process.env.VERCEL_ENV === "production"
   ? decodePacket(process.env.NAILCOACH_STUDY_P1) : null;
+const core = expandManicure(seed,process.env.NAILCOACH_MANICURE_REVIEW_V1,validStudyLessons);
 const contentKey = process.env.NAILCOACH_STUDY_34_KEY;
 export const productionPacket = core ? {
   ...core,

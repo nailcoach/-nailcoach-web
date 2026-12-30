@@ -18,12 +18,13 @@ type Library = {
 };
 export type Diagram = { title: string; photo: string; views: { label: string; caption: string; svg: string }[] };
 export type Lesson = Omit<Summary, "steps"> & {
+  reviewQuestion?: string;
   diagram?: Diagram;
   visual?: import("./visual-lesson").Visual;
   blocks: Array<{ id: string } & (
     | { type: "text"; title: string; text: string }
     | { type: "question"; question: string; options: { id: string; text: string }[] }
-    | { type: "practice"; task: string; steps: string[]; checklist: string[]; responsePrompt: string; completionCriteria: string[] }
+    | { type: "practice"; photoPrompt?: string; task: string; steps: string[]; checklist: string[]; responsePrompt: string; completionCriteria: string[] }
     | { type: "aiFeedback"; practiceBlockId: string; criteria: string[]; inputPrompt: string; resultFormat: Record<string,string> }
   )>;
   reinforcement: { keyPoints: string[]; decisionRule: string; typicalMistake: string; completionCriterion: string };

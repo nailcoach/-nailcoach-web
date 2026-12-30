@@ -353,3 +353,22 @@
 .study-origin { margin-bottom: 6px; font-size: 14px; font-weight: 600; color: var(--wine); }
 .study-round-actions { display: flex; gap: 0 12px; flex-wrap: wrap; }
 .study-round-actions .study-button { min-width: 0; max-width: 100%; white-space: normal; }
+
+.study-unit-picker {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  gap: 10px 18px; margin: 18px 0; color: #f8e9e0; font-size: 14px;
+}
+.study-unit-picker p { margin: 0; }
+.study-module-jump {
+  font: 600 16px/1.45 var(--sans); color: #743451; background: #fffdf9; max-width: 100%;
+  min-width: 0; width: 100%; flex: 1 0 220px; border: 1px solid #ecd8d0;
+  border-radius: 14px; padding: 11px 14px; text-overflow: ellipsis;
+}
+.study-group[id] { scroll-margin-top: 112px; outline-offset: -4px; }
+.study-review-note {
+  font-size: 15px; line-height: 1.55; padding: 14px 18px;
+  margin: 0 0 20px; border-left: 3px solid var(--wine); border-radius: 0 14px 14px 0;
+  background: #f9f1e9; color: #4b3935;
+}
+.study-review-note strong { color: var(--wine); }
+.study-wrap .study-review-note p { margin: .35rem 0 0; }
